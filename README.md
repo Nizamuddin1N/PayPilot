@@ -5,6 +5,28 @@ fully transactable by an AI buyer agent, end to end — with visible guardrails,
 a live audit trail, and graceful failure handling, not just a bot that talks
 to its own store.
 
+## Public demo on Render
+
+[Deploy PayPilot to Render](https://render.com/deploy?repo=https://github.com/Nizamuddin1N/PayPilot)
+
+The Blueprint requests free plans for one web service, PostgreSQL with pgvector
+and a Redis-compatible cache. Review the estimate before confirming. The web
+service sleeps when idle. [Free Postgres expires after 30 days](https://render.com/docs/free).
+Use test data only. Export it before expiry or move DATABASE_URL to another
+PostgreSQL provider with pgvector. The local Docker database stays separate.
+
+Open `/` for the shop, `/test/agent-chat.html` for chat and `/merchant` for
+the dashboard. Register a new buyer in the shop. The first deployment creates
+a merchant with MERCHANT_EMAIL and the generated MERCHANT_PASSWORD from the
+web service's Environment settings. Keep the initial password private.
+Changing this variable alone does not reset an existing account.
+
+Checkout and Gemini chat stay disabled until you set the corresponding
+RAZORPAY_KEY_ID (test only), RAZORPAY_KEY_SECRET and GEMINI_API_KEY in Render.
+Check provider billing and quotas before enabling public chat. For signed test
+webhooks, also set RAZORPAY_WEBHOOK_SECRET and register the HTTPS path
+`/api/webhooks/razorpay` on the public domain. Redeploy after changing settings.
+
 ## Phase 7 local deployment
 
 Start Docker Desktop with Linux containers and Compose v2. From this directory

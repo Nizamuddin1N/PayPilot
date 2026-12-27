@@ -108,6 +108,8 @@ def start_purchase(db: Session, session_id: str, product_id: str, request_key: s
         log_audit(db, session_id, "confirmation_requested", {"items": items, "amount_inr": total})
         return data
 
+    if RAZORPAY_KEY_ID == "rzp_test_disabled":
+        raise HTTPException(503, "Test checkout is disabled until the merchant connects Razorpay.")
     local_id, amount = intent.id, total
     if approval_id:
         log_audit(db, session_id, "approval_granted", {"product_id": product_id, "amount_inr": amount}, commit=False)

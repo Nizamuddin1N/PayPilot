@@ -56,6 +56,9 @@ def document(p):
 
 
 def connection():
+    if os.getenv("SEARCH_USE_PRIMARY") == "1":
+        return psycopg.connect(os.environ["DATABASE_URL"].replace("postgresql+psycopg://", "postgresql://", 1),
+                               connect_timeout=5, options="-c statement_timeout=5000")
     return psycopg.connect(host=os.getenv("SEARCH_DB_HOST", "127.0.0.1"),
                            port=int(os.getenv("SEARCH_DB_PORT", "55440")), dbname="trustrail_search",
                            user="search", password=os.environ["SEARCH_DB_PASSWORD"],
@@ -83,7 +86,7 @@ def vector_scores(docs, query):
 def similarities(docs, text):
     try:
         query = encode(text)
-        if os.getenv("SEARCH_DB_PASSWORD"):
+        if os.getenv("SEARCH_DB_PASSWORD") or os.getenv("SEARCH_USE_PRIMARY") == "1":
             try:
                 return vector_scores(docs, query), "pgvector"
             except psycopg.Error:
