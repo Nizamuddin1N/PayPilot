@@ -19,10 +19,11 @@ client = genai.Client(api_key=GEMINI_API_KEY)
 
 search_catalog_decl = types.FunctionDeclaration(
     name="search_catalog",
-    description="Search the merchant catalog by category, price range, or tags. Prices are in whole rupees.",
+    description="Search by natural language query, category, price range, or tags. Prices are in whole rupees.",
     parameters=types.Schema(
         type="OBJECT",
         properties={
+            "query": types.Schema(type="STRING"),
             "category": types.Schema(type="STRING"),
             "max_price_inr": types.Schema(type="INTEGER"),
             "tags": types.Schema(type="ARRAY", items=types.Schema(type="STRING")),
@@ -42,6 +43,15 @@ def _call_gemini(contents):
 
 
 def suggest_upsell(db: Session, session_id: str, purchased_product_id: str) -> str | None:
+    # A malformed recommendation must never hide a successfully created order.
+    try:
+        return _suggest_upsell(db, session_id, purchased_product_id)
+    except (IndexError, AttributeError, TypeError, ValueError, KeyError):
+        db.rollback()
+        return None
+
+
+def _suggest_upsell(db: Session, session_id: str, purchased_product_id: str) -> str | None:
     product = db.query(Product).filter(Product.id == purchased_product_id).first()
     if not product:
         return None
@@ -65,7 +75,11 @@ def suggest_upsell(db: Session, session_id: str, purchased_product_id: str) -> s
     candidate = response.candidates[0]
     candidates_considered: list[str] = []
 
+    rounds = 0
     while any(part.function_call for part in candidate.content.parts):
+        rounds += 1
+        if rounds > 3:
+            return None
         contents.append(candidate.content)
         function_response_parts = []
         for part in candidate.content.parts:
@@ -75,6 +89,7 @@ def suggest_upsell(db: Session, session_id: str, purchased_product_id: str) -> s
             result = search_catalog_impl(
                 db, session_id,
                 category=fn_args.get("category"),
+                query=fn_args.get("query"), in_stock=True, track=False,
                 max_price_inr=fn_args.get("max_price_inr"),
                 tags=fn_args.get("tags"),
             )

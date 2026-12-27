@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.models import AuditLog
 
 
-def log_audit(db: Session, session_id: str, event_type: str, detail: dict) -> None:
+def log_audit(db: Session, session_id: str, event_type: str, detail: dict, *, commit=True) -> None:
     db.add(AuditLog(session_id=session_id, event_type=event_type, detail=json.dumps(detail)))
-    db.commit()
+    if commit:
+        db.commit()

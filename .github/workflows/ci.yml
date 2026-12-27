@@ -1,0 +1,19 @@
+name: TrustRail checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest test_deploy
+      - name: Build, deploy locally, test and restore backup
+        run: python3 deploy.py check

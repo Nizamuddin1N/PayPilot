@@ -6,13 +6,15 @@ Run with: python -m app.reset_demo
 """
 
 from app.database import SessionLocal
-from app.models import AuditLog, Order, Product
+from app.models import AuditLog, CartChange, CartItem, Cart, Order, OrderItem, Reservation, Product, PurchaseIntent, SearchHit
 from app.seed import PRODUCTS
 
 
 def reset():
     db = SessionLocal()
     try:
+        for model in (SearchHit, Reservation, OrderItem, CartChange, CartItem, Cart, PurchaseIntent):
+            db.query(model).delete()
         orders_deleted = db.query(Order).delete()
         events_deleted = db.query(AuditLog).delete()
         for p in PRODUCTS:

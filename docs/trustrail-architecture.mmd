@@ -1,0 +1,39 @@
+flowchart TB
+  Chat["Buyer chat · HTML + JS"] -->|POST /api/agent/chat| Loop
+  Direct["Direct checkout · HTML + JS"] -->|GET /api/catalog| Catalog
+  Direct -->|POST /api/orders| DirectOrder
+  Merchant["Next.js dashboard"] -->|GET sessions and events| Audit
+  subgraph App["One FastAPI application · Python"]
+    Loop["chat → run_agent_turn"] <--> Memory["History in RAM"]
+    Loop -->|execute_tool| Tools{"Requested tool"}
+    Tools --> Search["search_catalog_impl"]
+    Tools --> Rules["check_guardrails_impl · advisory"]
+    Tools --> AgentOrder["create_order_impl · chat session"]
+    Loop -->|after order creation| Upsell["Optional upsell · search only"]
+    Upsell --> Search
+    DirectOrder["create_order · new session"] --> RClient["create_razorpay_order"]
+    AgentOrder --> RClient
+    Catalog["Catalog and quote routes"]
+    Audit["Audit read routes"]
+    Verify["POST verify · local signature check"] --> State
+    Decline["POST decline · unsigned"] --> State
+    Hook["POST webhook · local signature check"] --> State
+    State["_mark_paid / _mark_failed"] -->|first failure| Recover["Retry prompt or alternative"]
+    State --> Log["log_audit"]
+    Loop --> Log
+    AgentOrder --> Log
+    DirectOrder --> Log
+  end
+  Loop <--> Gemini["Gemini API"]
+  Upsell <--> Gemini
+  RClient -->|INR to paise| Orders["Razorpay Orders API"]
+  Chat -->|Pay Now| Checkout["Razorpay Checkout · browser"]
+  Direct -->|Buy then open| Checkout
+  Checkout -->|page posts success fields| Verify
+  Checkout -->|page reports failure| Decline
+  Razor["Razorpay servers"] -->|signed event| Hook
+  Catalog & Search & Rules & Audit & Recover --> DB[("SQLite · default")]
+  AgentOrder & DirectOrder & State & Log --> DB
+  External["External client"] -->|REST| Catalog
+  External -->|stdio| MCP["Separate MCP server · search and quote"]
+  MCP -->|sqlite3 reads| DB

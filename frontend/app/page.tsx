@@ -1,11 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { fetchAuditTrail, fetchSessions, type AuditEvent, type SessionSummary } from "@/lib/api";
+import Analytics from "./analytics";
+import { API_BASE, fetchAuditTrail, fetchSessions, SignedOut, staffAccount, type AuditEvent, type SessionSummary } from "@/lib/api";
 import { describeEvent, type Tone } from "@/lib/auditLabels";
-
-const SESSIONS_POLL_MS = 5000;
-const EVENTS_POLL_MS = 2000;
 
 function toDate(iso: string): Date {
   // SQLite timestamps come back without a timezone suffix but are UTC.
@@ -64,28 +62,109 @@ function TimelineRow({ event }: { event: AuditEvent }) {
 }
 
 export default function DashboardPage() {
+  const [email, setEmail] = useState<string | null>(null);
+  const [pending, setPending] = useState(true);
+  const [error, setError] = useState("");
+  const signOut = useCallback(() => setEmail(null), []);
+  useEffect(() => {
+    let active = true;
+    staffAccount("me").then(data => { if (active) setEmail(data.email); })
+      .catch(() => {}).finally(() => { if (active) setPending(false); });
+    return () => { active = false; };
+  }, []);
+  if (email) return <Dashboard email={email} signOut={signOut} />;
+  return <main className="grid min-h-screen place-items-center p-6">
+    <form className="w-full max-w-sm space-y-5 rounded-xl border border-border bg-card p-7" onSubmit={async event => {
+      event.preventDefault();
+      const fields = Object.fromEntries(new FormData(event.currentTarget));
+      setPending(true);
+      setError("");
+      try { setEmail((await staffAccount("login", fields)).email); }
+      catch (e) { setError(e instanceof Error ? e.message : "Sign-in failed."); }
+      finally { setPending(false); }
+    }}>
+      <h1 className="text-xl font-semibold">TrustRail · Merchant sign in</h1>
+      <label className="block">Email<input className="mt-1 w-full rounded border p-2" type="email" name="email" autoComplete="email" required /></label>
+      <label className="block">Password<input className="mt-1 w-full rounded border p-2" type="password" name="password" autoComplete="current-password" required /></label>
+      {error && <p role="alert" className="text-danger">{error}</p>}
+      <button disabled={pending} className="w-full rounded bg-blue-700 py-2 text-white disabled:opacity-50">Sign in</button>
+    </form>
+  </main>;
+}
+
+function Dashboard({email, signOut}: {email: string; signOut: () => void}) {
+  const [mode,setMode] = useState("Overview");
+  const [selected,setSelected] = useState<string | null>(null);
+  const [connection,setConnection] = useState("Connecting");
+  const [revision,refresh] = useState(0);
+  const [error,setError] = useState("");
+  useEffect(() => {
+    const source = new EventSource(API_BASE + "/api/analytics/stream", {withCredentials:true});
+    let active = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    source.addEventListener("refresh", () => {
+      setConnection("Live");
+      if (!timer) timer = setTimeout(() => {
+        timer = undefined;
+        refresh(n => n+1);
+      },180);
+    });
+    source.addEventListener("signed-out", () => { source.close(); signOut(); });
+    source.onerror = () => {
+      if (!active) return;
+      setConnection("Reconnecting");
+      // EventSource hides HTTP status codes. Revalidate the staff session separately.
+      fetch(API_BASE+"/api/auth/staff/me", {credentials:"include",cache:"no-store"}).then(r => {
+        if (!active) return;
+        if (r.status === 401 || r.status === 403) signOut();
+        else if (source.readyState === EventSource.CLOSED) setConnection("Offline");
+      }).catch(() => {});
+    };
+    return () => { active=false; source.close(); clearTimeout(timer); };
+  }, [signOut]);
+  return <div className="merchant">
+    <header className="mast"><div className="frame">
+      <div className="brand"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
+        <path fill="#89e2ce" d="M2 5h28l-3 6H0zm5 9h16l-3 6H4zm5 9h6l-3 6H9z"/>
+      </svg>TrustRail</div>
+      <nav>{["Overview","Audit trail"].map(m=><button key={m} aria-pressed={mode===m} onClick={()=>setMode(m)}>{m}</button>)}</nav>
+      <span className={connection==="Live"?"signal online":"signal"} role="status">{connection}</span>
+      <span className="mail">{email}</span>
+      <button className="exit" onClick={async () => {
+        try { await staffAccount("logout"); signOut(); }
+        catch { setError("Sign out failed. Please try again."); }
+      }}>Sign out</button>
+    </div></header>
+    {error && <p role="alert">{error}</p>}
+    {connection!=="Live" && connection!=="Connecting" && <p className="frame notice">Updates paused. Displayed data may be stale. <button onClick={()=>location.reload()}>Reconnect</button></p>}
+    <div className="frame" hidden={mode!=="Overview"}>
+      <Analytics revision={revision} signOut={signOut} openAudit={id=>{setSelected(id);setMode("Audit trail");}}/>
+    </div>
+    {mode==="Audit trail" && <Audit revision={revision} selected={selected} setSelected={setSelected} signOut={signOut}/>}
+  </div>;
+}
+
+function Audit({revision, selected, setSelected, signOut}: {
+  revision:number; selected:string|null; setSelected:(id:string)=>void; signOut:()=>void;
+}) {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
-  const [selected, setSelected] = useState<string | null>(null);
   const [events, setEvents] = useState<AuditEvent[]>([]);
   const [showAll, setShowAll] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const loadSessions = useCallback(async () => {
-    try {
-      const data = await fetchSessions();
-      setSessions(data);
-      setError(null);
-      setSelected((prev) => prev ?? data[0]?.session_id ?? null);
-    } catch {
-      setError("Can't reach the backend — is it running on NEXT_PUBLIC_API_BASE_URL?");
-    }
-  }, []);
-
   useEffect(() => {
-    loadSessions();
-    const t = setInterval(loadSessions, SESSIONS_POLL_MS);
-    return () => clearInterval(t);
-  }, [loadSessions]);
+    let active=true;
+    fetchSessions().then(data=>{
+      if (!active) return;
+      setSessions(data);
+      if (!selected && data.length) setSelected(data[0].session_id);
+    }).catch(e=>{
+      if (!active) return;
+      if (e instanceof SignedOut) signOut();
+      else setError("Could not load sessions.");
+    });
+    return ()=>{active=false;};
+  }, [revision, selected, setSelected, signOut]);
 
   useEffect(() => {
     if (!selected) return;
@@ -93,35 +172,22 @@ export default function DashboardPage() {
     const load = async () => {
       try {
         const data = await fetchAuditTrail(selected);
-        if (!cancelled) setEvents(data.events);
-      } catch {
-        /* transient poll failure — keep showing the last good state */
+        if (!cancelled) { setEvents(data.events); setError(null); }
+      } catch (e) {
+        if (!cancelled && e instanceof SignedOut) signOut();
+        else if (!cancelled) setError("Could not refresh the audit trail.");
       }
     };
     load();
-    const t = setInterval(load, EVENTS_POLL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(t);
-    };
-  }, [selected]);
+    return () => { cancelled = true; };
+  }, [revision, selected, signOut]);
 
   const visibleEvents = showAll ? events : events.filter((e) => describeEvent(e).curated);
 
   return (
-    <div className="flex-1 flex flex-col">
-      <header className="border-b border-border px-6 py-4">
-        <div className="flex items-center gap-2">
-          <h1 className="text-lg font-semibold">Merchant Audit Dashboard</h1>
-          <span className="flex items-center gap-1.5 rounded-full bg-success-bg border border-success-border px-2 py-0.5 text-xs text-success">
-            <span className="h-1.5 w-1.5 rounded-full bg-success animate-pulse" />
-            live
-          </span>
-        </div>
-        <p className="text-sm text-muted mt-0.5">
-          Every guardrail decision and payment event, in order, as it happens.
-        </p>
-      </header>
+    <div className="frame report">
+      <h1>Audit trail</h1>
+      <p className="caption">All recorded activity by buyer session · Local time</p>
 
       {error && (
         <div className="mx-6 mt-4 rounded-lg border border-danger-border bg-danger-bg px-4 py-2.5 text-sm text-danger">
@@ -129,7 +195,7 @@ export default function DashboardPage() {
         </div>
       )}
 
-      <div className="flex-1 flex overflow-hidden">
+      <div className="panel audit flex overflow-hidden">
         <aside className="w-72 shrink-0 border-r border-border overflow-y-auto">
           {sessions.length === 0 && !error && (
             <p className="px-4 py-6 text-sm text-muted">No sessions yet — start a conversation with the buyer agent.</p>
@@ -138,7 +204,7 @@ export default function DashboardPage() {
             {sessions.map((s) => (
               <li key={s.session_id}>
                 <button
-                  onClick={() => setSelected(s.session_id)}
+                  onClick={() => {setSelected(s.session_id);setEvents([]);}}
                   className={`w-full text-left px-4 py-3 border-b border-border transition-colors cursor-pointer ${
                     selected === s.session_id ? "bg-accent/10" : "hover:bg-black/2 dark:hover:bg-white/3"
                   }`}

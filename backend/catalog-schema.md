@@ -15,11 +15,16 @@ Query params (all optional):
 
 | Param | Type | Description |
 |---|---|---|
+| `q` | string | Natural language up to 300 characters. Exact names and IDs stay exact. |
+| `in_stock` | boolean | Restrict to products with units available after reservations. Defaults to false. |
+| `limit` | integer | 1–50. Default is 5 for text searches and all matches for browsing. |
 | `category` | string | Exact match, e.g. `Electronics`, `Apparel`, `Home & Kitchen`, `Books & Stationery` |
 | `max_price` | integer | Upper bound on `price_inr` (whole rupees) |
 | `tags` | string | Comma-separated; matches if the product has ANY of the given tags |
 
-Response: a JSON array of product objects.
+The response is a JSON array of product objects. The `X-Search-Mode` header
+reports `filters`, `pgvector`, `local` or `keyword`. For example, try
+`/api/catalog?q=charge+my+phone+while+travelling&max_price=1000&in_stock=true`.
 
 | Field | Type | Description |
 |---|---|---|

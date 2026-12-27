@@ -1,0 +1,102 @@
+name: trustrail-deploy
+x-storage: &storage
+  DATABASE_URL: postgresql+psycopg://trustrail:${TR_DB_PASSWORD:?Run python deploy.py up}@db:5432/trustrail
+  SEARCH_DB_HOST: db
+  SEARCH_DB_PORT: "5432"
+  SEARCH_DB_PASSWORD: ${TR_INDEX_PASSWORD:?Run python deploy.py up}
+  REDIS_URL: redis://redis:6379/0
+  TRUSTRAIL_TEST_MODE_ONLY: "1"
+x-dependencies: &dependencies
+  db:
+    condition: service_healthy
+  redis:
+    condition: service_healthy
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_PASSWORD: ${TR_ADMIN_PASSWORD:?Run python deploy.py up}
+      TR_DB_PASSWORD: ${TR_DB_PASSWORD}
+      TR_INDEX_PASSWORD: ${TR_INDEX_PASSWORD}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./deploy/init.sql:/docker-entrypoint-initdb.d/10-trustrail.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d postgres && psql -U postgres -d trustrail_search -Atc 'SELECT 1' | grep -q 1"]
+      interval: 4s
+      timeout: 4s
+      retries: 20
+    restart: unless-stopped
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 4s
+      timeout: 3s
+      retries: 12
+    restart: unless-stopped
+  api:
+    image: trustrail-api:${TR_RELEASE:-local}
+    build: ./backend
+    depends_on: *dependencies
+    environment:
+      <<: *storage
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-rzp_test_fixture}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RAZORPAY_WEBHOOK_SECRET: ${RAZORPAY_WEBHOOK_SECRET:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-unconfigured}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      ALLOWED_ORIGINS: ""
+    command: ["sh","-ec","python -m app.seed && python -m app.search && exec python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-proxy-headers"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready',timeout=4)"]
+      interval: 8s
+      timeout: 6s
+      retries: 15
+    restart: unless-stopped
+  web:
+    image: trustrail-web:${TR_RELEASE:-local}
+    build: ./frontend
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://127.0.0.1:3000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+  gateway:
+    image: caddy:2-alpine
+    ports:
+      - "127.0.0.1:${TR_PORT:-18080}:8080"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD","wget","-qO-","http://127.0.0.1:8080/ready"]
+      interval: 8s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+  tests:
+    profiles: ["check"]
+    image: trustrail-tests:${TR_RELEASE:-local}
+    build:
+      context: ./backend
+      target: tests
+    depends_on: *dependencies
+    environment:
+      <<: *storage
+      REDIS_URL: redis://redis:6379/10
+      TRUSTRAIL_TEST_POSTGRES: postgresql+psycopg://trustrail:${TR_DB_PASSWORD}@db:5432/trustrail
+      RAZORPAY_KEY_ID: rzp_test_fixture
+      RAZORPAY_KEY_SECRET: fixture
+      RAZORPAY_WEBHOOK_SECRET: fixture
+      GEMINI_API_KEY: fixture
+      GEMINI_MODEL: fixture
+    command: ["sh","-ec","TRUSTRAIL_TEST_POSTGRES='' python -m unittest test_phase1 && python -m unittest test_phase1 && python -m app.evaluate"]
+volumes:
+  db-data:

@@ -1,0 +1,14 @@
+**
+!requirements.txt
+!test_phase1.py
+!app/
+!app/**
+!static/
+!static/**
+!.models/
+!.models/751bff37182d3f1213fa05d7196b954e230abad9/
+!.models/751bff37182d3f1213fa05d7196b954e230abad9/tokenizer.json
+!.models/751bff37182d3f1213fa05d7196b954e230abad9/model_quantized.onnx
+**/__pycache__
+**/*.pyc
+**/.env*

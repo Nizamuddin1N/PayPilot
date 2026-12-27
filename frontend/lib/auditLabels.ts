@@ -44,6 +44,18 @@ export function describeEvent(e: AuditEvent): EventDescription {
       return { title: `Guardrail blocked — ${d.reason ?? "purchase rejected"}`, tone: "danger", curated: true };
     }
 
+    case "confirmation_requested":
+      return { title: `Waiting for buyer approval of ₹${d.amount_inr}`, tone: "warning", curated: true };
+    case "approval_granted":
+      return { title: `Buyer approved ₹${d.amount_inr} for ${d.product_id}`, tone: "success", curated: true };
+    case "approval_rejected":
+      return { title: "Buyer rejected the purchase", tone: "neutral", curated: true };
+    case "approval_invalidated":
+      return { title: d.reason === "expired" ? "Approval expired" : "Price changed. New approval required.", tone: "warning", curated: true };
+    case "order_uncertain":
+      return { title: `Check Razorpay before retrying order ${d.order_id}`, tone: "danger", curated: true };
+    case "inventory_review_required":
+      return { title: `Paid order ${d.order_id} needs inventory review`, tone: "danger", curated: true };
     case "payment_initiated":
       return {
         title: `Razorpay order created for ₹${d.amount_inr} (${d.razorpay_order_id})`,

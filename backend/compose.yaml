@@ -1,0 +1,31 @@
+name: trustrail
+services:
+  search-db:
+    image: pgvector/pgvector:pg16
+    ports:
+      - "127.0.0.1:55440:5432"
+    environment:
+      POSTGRES_DB: trustrail_search
+      POSTGRES_USER: search
+      POSTGRES_PASSWORD: ${SEARCH_DB_PASSWORD:-}
+    volumes:
+      - search-data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "search", "-d", "trustrail_search"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+  redis:
+    image: redis:7.4-alpine
+    ports:
+      - "127.0.0.1:56379:6379"
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 2s
+      retries: 5
+volumes:
+  search-data:

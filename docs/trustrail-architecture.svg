@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="1220" viewBox="0 0 1500 1220" role="img" aria-label="TrustRail architecture by caller, handler and effect">
+<rect width="1500" height="1220" fill="#f5f8fb"/>
+<style>text{font-family:Segoe UI,Arial,sans-serif;fill:#132c43}.title{font-size:41px;font-weight:700}.cap{font-size:16px;letter-spacing:2px;font-weight:700;fill:#17655e}.h{font-size:23px;font-weight:650}.d{font-size:19px;fill:#40566d}.m{font-size:18px;font-family:Consolas,monospace;fill:#1456a3}</style><text x="48" y="61" class="title">TrustRail   /   System architecture</text>
+<text x="49" y="101" class="d">Razorpay test mode     •     Read each row from left to right. The same FastAPI application handles all HTTP routes.</text>
+<text x="50" y="157" class="cap">CALLER</text>
+<text x="475" y="157" class="cap">ENTRY POINT &amp; IMPLEMENTATION</text>
+<text x="1050" y="157" class="cap">DATA OR EFFECT</text>
+<rect x="45" y="178" width="365" height="108" rx="10" fill="#fff" stroke="#d7e1eb"/><text x="62" y="210" class="h">Buyer chat</text>
+<text x="62" y="239" class="d">Static HTML + JavaScript</text>
+<text x="62" y="268" class="d">Reuses a conversation ID</text>
+<path d="M419 232h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="464" y="178" width="519" height="108" rx="10" fill="#e7f0fc" stroke="#cddff3"/><text x="481" y="210" class="m">POST /api/agent/chat</text>
+<text x="481" y="239" class="d">chat → run_agent_turn ↔ Gemini API</text>
+<text x="481" y="268" class="d">Python runs tools and logs the results.</text>
+<path d="M992 232h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="1037" y="178" width="417" height="108" rx="10" fill="#e0f3ed" stroke="#c8e7dc"/><text x="1054" y="210" class="h">Agent tools</text>
+<text x="1054" y="239" class="d">Search · check rules · create order</text>
+<text x="1054" y="268" class="d">In-memory chat + SQLite events</text>
+<rect x="45" y="298" width="365" height="108" rx="10" fill="#fff" stroke="#d7e1eb"/><text x="62" y="330" class="h">Direct checkout</text>
+<text x="62" y="359" class="d">Static HTML + JavaScript</text>
+<text x="62" y="388" class="d">Also accessible by REST clients</text>
+<path d="M419 352h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="464" y="298" width="519" height="108" rx="10" fill="#e7f0fc" stroke="#cddff3"/><text x="481" y="330" class="m">GET /api/catalog   ·   POST /api/orders</text>
+<text x="481" y="359" class="d">get_catalog → product list</text>
+<text x="481" y="388" class="d">create_order starts a fresh session.</text>
+<path d="M992 352h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="1037" y="298" width="417" height="108" rx="10" fill="#e0f3ed" stroke="#c8e7dc"/><text x="1054" y="330" class="h">SQLite products and orders</text>
+<text x="1054" y="359" class="d">The direct flow skips Gemini.</text>
+<text x="1054" y="388" class="d">Quote and status reads are optional.</text>
+<rect x="45" y="418" width="365" height="108" rx="10" fill="#fff" stroke="#d7e1eb"/><text x="62" y="450" class="h">Both creation paths</text>
+<text x="62" y="479" class="d">create_order_impl or create_order</text>
+<text x="62" y="508" class="d">Uses the catalog price and stock</text>
+<path d="M419 472h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="464" y="418" width="519" height="108" rx="10" fill="#e7f0fc" stroke="#cddff3"/><text x="481" y="450" class="m">create_razorpay_order()</text>
+<text x="481" y="479" class="d">Backend → Razorpay Orders API</text>
+<text x="481" y="508" class="d">Convert INR to paise at this boundary.</text>
+<path d="M992 472h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="1037" y="418" width="417" height="108" rx="10" fill="#e0f3ed" stroke="#c8e7dc"/><text x="1054" y="450" class="h">SQLite order · created</text>
+<text x="1054" y="479" class="d">Store provider ID, log initiation.</text>
+<text x="1054" y="508" class="d">Return details to the browser.</text>
+<rect x="45" y="538" width="365" height="108" rx="10" fill="#fff" stroke="#d7e1eb"/><text x="62" y="570" class="h">Buyer’s browser</text>
+<text x="62" y="599" class="d">Both pages use checkout.js</text>
+<text x="62" y="628" class="d">Customer enters payment details</text>
+<path d="M419 592h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="464" y="538" width="519" height="108" rx="10" fill="#e7f0fc" stroke="#cddff3"/><text x="481" y="570" class="m">Razorpay Checkout  ·  browser SDK</text>
+<text x="481" y="599" class="d">Chat shows Pay Now. Direct opens on Buy.</text>
+<text x="481" y="628" class="d">Checkout returns a browser event.</text>
+<path d="M992 592h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="1037" y="538" width="417" height="108" rx="10" fill="#e0f3ed" stroke="#c8e7dc"/><text x="1054" y="570" class="h">Browser callback</text>
+<text x="1054" y="599" class="d">Success → send signed fields</text>
+<text x="1054" y="628" class="d">Failure → report decline</text>
+<rect x="45" y="658" width="365" height="108" rx="10" fill="#fff" stroke="#d7e1eb"/><text x="62" y="690" class="h">Both buyer pages</text>
+<text x="62" y="719" class="d">Send the local order ID in the URL</text>
+<text x="62" y="748" class="d">The decline report is unsigned.</text>
+<path d="M419 712h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="464" y="658" width="519" height="108" rx="10" fill="#e7f0fc" stroke="#cddff3"/><text x="481" y="690" class="m">POST /api/orders/{order_id}/verify</text>
+<text x="481" y="719" class="m">POST /api/orders/{order_id}/decline</text>
+<text x="481" y="748" class="d">Verify success locally with the SDK.</text>
+<path d="M992 712h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="1037" y="658" width="417" height="108" rx="10" fill="#e0f3ed" stroke="#c8e7dc"/><text x="1054" y="690" class="h">Shared status functions</text>
+<text x="1054" y="719" class="d">_mark_paid or _mark_failed</text>
+<text x="1054" y="748" class="d">Update stock or handle failure.</text>
+<rect x="45" y="778" width="365" height="108" rx="10" fill="#fff" stroke="#d7e1eb"/><text x="62" y="810" class="h">Razorpay server</text>
+<text x="62" y="839" class="d">Independent of the browser</text>
+<text x="62" y="868" class="d">Either signal can arrive first.</text>
+<path d="M419 832h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="464" y="778" width="519" height="108" rx="10" fill="#e7f0fc" stroke="#cddff3"/><text x="481" y="810" class="m">POST /api/webhooks/razorpay</text>
+<text x="481" y="839" class="d">Verify raw body with webhook secret.</text>
+<text x="481" y="868" class="d">Match by Razorpay order ID.</text>
+<path d="M992 832h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="1037" y="778" width="417" height="108" rx="10" fill="#e0f3ed" stroke="#c8e7dc"/><text x="1054" y="810" class="h">Same status functions</text>
+<text x="1054" y="839" class="d">Write order and audit events.</text>
+<text x="1054" y="868" class="d">Repeated paid updates return early.</text>
+<rect x="45" y="898" width="365" height="108" rx="10" fill="#fff" stroke="#d7e1eb"/><text x="62" y="930" class="h">Merchant dashboard</text>
+<text x="62" y="959" class="d">Next.js + React</text>
+<text x="62" y="988" class="d">Refresh every 5 s / 2 s</text>
+<path d="M419 952h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="464" y="898" width="519" height="108" rx="10" fill="#e7f0fc" stroke="#cddff3"/><text x="481" y="930" class="m">GET /api/audit/sessions</text>
+<text x="481" y="959" class="m">GET /api/audit/{session_id}</text>
+<text x="481" y="988" class="d">Read summaries and the selected timeline.</text>
+<path d="M992 952h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="1037" y="898" width="417" height="108" rx="10" fill="#e0f3ed" stroke="#c8e7dc"/><text x="1054" y="930" class="h">SQLite audit_log</text>
+<text x="1054" y="959" class="d">Group by session, then read events.</text>
+<text x="1054" y="988" class="d">React formats the timeline.</text>
+<rect x="45" y="1018" width="365" height="108" rx="10" fill="#fff" stroke="#d7e1eb"/><text x="62" y="1050" class="h">External MCP client</text>
+<text x="62" y="1079" class="d">Separate Python process</text>
+<text x="62" y="1108" class="d">Uses standard input and output</text>
+<path d="M419 1072h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="464" y="1018" width="519" height="108" rx="10" fill="#e7f0fc" stroke="#cddff3"/><text x="481" y="1050" class="m">search_catalog   ·   get_quote</text>
+<text x="481" y="1079" class="d">MCP server → sqlite3 → default DB file</text>
+<text x="481" y="1108" class="d">Independent of the FastAPI routes.</text>
+<path d="M992 1072h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="1037" y="1018" width="417" height="108" rx="10" fill="#e0f3ed" stroke="#c8e7dc"/><text x="1054" y="1050" class="h">Catalog reads only</text>
+<text x="1054" y="1079" class="d">Price and stock snapshots</text>
+<text x="1054" y="1108" class="d">No payment tools or reservations.</text>
+<text x="47" y="1183" class="h">Policy limit</text>
+<text x="204" y="1183" class="d">The guardrail tool returns advice. Neither creation path requires a stored approval. Order creation precedes payment.</text>
+</svg>

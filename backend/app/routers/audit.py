@@ -6,8 +6,9 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import AuditLog
+from app.auth import staff
 
-router = APIRouter(tags=["audit"])
+router = APIRouter(tags=["audit"], dependencies=[Depends(staff)])
 
 
 @router.get("/api/audit/sessions")
@@ -36,7 +37,7 @@ def get_audit_trail(session_id: str, db: Session = Depends(get_db)):
     events = (
         db.query(AuditLog)
         .filter(AuditLog.session_id == session_id)
-        .order_by(AuditLog.created_at)
+        .order_by(AuditLog.created_at, AuditLog.id)
         .all()
     )
     return {

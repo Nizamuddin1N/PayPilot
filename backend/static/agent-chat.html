@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Phase 4 test — buyer agent chat</title>
+<title>TrustRail — Buyer agent chat</title>
 <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 <style>
   :root {
@@ -151,18 +151,30 @@
 <body>
   <div class="wrap">
     <h1>Buyer agent — test chat</h1>
-    <p class="sub">Conversation history persists server-side per session (in-memory, resets on server restart).</p>
+    <p class="sub">The assistant remembers up to 10 turns across devices for 30 minutes after your last exchange.
+      <button type="button" id="clear-memory">Clear memory</button></p>
     <div id="log"></div>
     <form id="form">
-      <input id="input" type="text" placeholder="e.g. I want wireless earbuds under 2000 rupees" autocomplete="off" />
+      <input id="input" type="text" maxlength="4000" placeholder="e.g. I want wireless earbuds under 2000 rupees" autocomplete="off" />
       <button class="send" type="submit">Send</button>
     </form>
   </div>
 
+<script src="/test/account.js"></script>
+<script src="/test/purchase.js"></script>
 <script>
 const API = window.location.origin;
 let sessionId = null;
 const log = document.getElementById("log");
+document.getElementById("clear-memory").onclick = async () => {
+  try {
+    const res = await fetch("/api/agent/memory", {method: "DELETE"});
+    if (res.status === 401) return location.reload();
+    if (!res.ok) throw new Error((await res.json()).detail);
+    log.replaceChildren();
+    addMsg("system", "Chat memory cleared. Orders and spending limits are unchanged.");
+  } catch (error) { addMsg("system", error.message); }
+};
 
 function addUpsell(text) {
   const div = document.createElement("div");
@@ -222,6 +234,7 @@ function addOrderCard(order) {
   div.innerHTML = `
     <div class="product-name">${escapeHtml(order.product_name)}</div>
     <div class="row"><span>Amount</span><span>₹${order.amount_inr}</span></div>
+    <div class="row"><span>Reserved until</span><span>${new Date(order.reserved_until).toLocaleTimeString()}</span></div>
     <div class="row"><span>Status</span><span class="status">${order.status}</span></div>
     <button>Pay Now</button>
   `;
@@ -230,37 +243,40 @@ function addOrderCard(order) {
   log.scrollTop = log.scrollHeight;
 }
 
-function payOrder(order, cardEl) {
+async function payOrder(order, cardEl) {
+  const pay = cardEl.querySelector("button");
+  pay.disabled = true;
+  try {
+    const res = await fetch("/api/cart/open-checkouts");
+    const current = await res.json();
+    if (!res.ok || !current.some(item => item.order_id === order.order_id)) {
+      addMsg("system", "Checkout unavailable. Check AI purchasing and payment status before retrying.");
+      return;
+    }
+  } catch {
+    pay.disabled = false;
+    addMsg("system", "Unable to check the stock hold. Please try again.");
+    return;
+  }
   const rzp = new Razorpay({
+    modal: { ondismiss: () => { pay.disabled = false; } },
     key: order.razorpay_key_id,
     currency: order.currency,
     order_id: order.razorpay_order_id,
     name: "Agentic Commerce — Test",
     description: "Buyer agent purchase",
     handler: async function (response) {
-      const verifyRes = await fetch(`${API}/api/orders/${order.order_id}/verify`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          order_id: order.order_id,
-          razorpay_order_id: response.razorpay_order_id,
-          razorpay_payment_id: response.razorpay_payment_id,
-          razorpay_signature: response.razorpay_signature,
-        }),
-      });
-      const result = await verifyRes.json();
-      if (verifyRes.ok) {
+      const status = cardEl.querySelector(".status");
+      cardEl.querySelector("button")?.remove();
+      if (await confirmCapture(order, response, message => status.textContent = message)) {
         cardEl.classList.add("paid");
-        cardEl.querySelector(".status").textContent = result.status;
-        cardEl.querySelector("button").remove();
-      } else {
-        addMsg("system", `Verification failed: ${JSON.stringify(result)}`);
+        status.textContent = "paid";
       }
     },
     theme: { color: "#2563eb" },
   });
   rzp.on("payment.failed", async function (response) {
-    cardEl.querySelector("button").remove();
+    cardEl.querySelector("button")?.remove();
     const declineRes = await fetch(`${API}/api/orders/${order.order_id}/decline`, { method: "POST" });
     const result = await declineRes.json();
     // The backend's message already names the alternative product and price
@@ -281,20 +297,17 @@ document.getElementById("form").addEventListener("submit", async (e) => {
   const sendBtn = document.querySelector("button.send");
   sendBtn.disabled = true;
   try {
-    const res = await fetch(`${API}/api/agent/chat`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ session_id: sessionId, message }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      addMsg("system", `Error: ${JSON.stringify(data)}`);
-      return;
-    }
+    const data = await sendPurchase("/api/agent/chat", {session_id: sessionId, message});
     sessionId = data.session_id;
+    if (data.approval) reviewPurchase(data.approval, order => {
+      addOrderCard(order);
+      if (order.upsell && !/no good suggestion/i.test(order.upsell)) addUpsell(order.upsell);
+    }, text => addMsg("system", text), true);
     addMsg("agent", data.reply);
     if (data.order) addOrderCard(data.order);
     if (data.upsell && !/no good suggestion/i.test(data.upsell)) addUpsell(data.upsell);
+  } catch (error) {
+    addMsg("system", error.message);
   } finally {
     sendBtn.disabled = false;
   }

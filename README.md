@@ -5,6 +5,39 @@ fully transactable by an AI buyer agent, end to end — with visible guardrails,
 a live audit trail, and graceful failure handling, not just a bot that talks
 to its own store.
 
+## Phase 7 local deployment
+
+Start Docker Desktop with Linux containers and Compose v2. From this directory
+with Python 3.12, run `python deploy.py up`. The first build downloads images,
+packages and the pinned MiniLM model if absent. The app uses a new PostgreSQL
+volume. Existing development accounts and orders stay in the development database.
+
+Open the [merchant dashboard](http://127.0.0.1:18080/),
+[buyer checkout](http://127.0.0.1:18080/test/checkout.html),
+[agent chat](http://127.0.0.1:18080/test/agent-chat.html) or
+[API docs](http://127.0.0.1:18080/docs). Create your first merchant using
+`python deploy.py staff you@example.com` and choose a password at the prompt.
+Customers can register on the buyer pages.
+
+| Command | Purpose |
+| --- | --- |
+| `python deploy.py status` | Check all five services. The gateway exposes only loopback port 18080. |
+| `python deploy.py stop` | Stop the local services and keep the data. Run `up` to start again. |
+| `python deploy.py backup` | Save the application database in backups/. Keep dumps private. Search vectors can be rebuilt. |
+| `python deploy.py rollback` | Switch to the previous local API and dashboard images. Keep the images and use compatible database schemas and configuration. |
+| `python deploy.py check` | Build and test a disposable stack on 18081 with fixture credentials. GitHub Actions runs this on pull requests and main pushes. |
+| `python deploy.py recovery` | Run just the integration and recovery checks on 18082. |
+
+Keep the generated credentials in `.trustrail-state/` private and together with
+your local deployment. Back up before changing schemas. Image rollback leaves
+database contents, environment settings and gateway files unchanged.
+Redis is temporary. PostgreSQL stores accounts, orders and carts.
+
+For provider calls, configure Razorpay test keys and Gemini settings in
+`backend/.env` using the example file, then run `up` again. Provider quotas
+apply. A local address cannot receive public Razorpay webhooks.
+The checks use scripted provider responses. They need no provider account.
+
 ## Screenshots
 
 *Everything below is a real run against the live system — real Gemini tool
@@ -33,10 +66,20 @@ check a proposed purchase against merchant-configured guardrails, and place a
 real Razorpay test-mode order — while every decision it makes is logged to an
 audit trail a human can read in plain language, live, as it happens.
 
-- **A hard spend cap** and a **confirmation threshold** for gray-zone
-  purchases — the agent pauses and asks a human before crossing it.
-- **A rule-based category block** and a **daily spend cap**, to bound
-  runaway agent behavior.
+- **Separate purchase settings** for manual and AI checkout. By default,
+  ₹2,499 shoes go straight to manual payment and require AI approval.
+  A ₹3,499 keyboard exceeds the default AI cap, but manual checkout can proceed.
+- **A shared shopping cart** with a single Razorpay order per checkout.
+  Use **Add to cart** in the catalog or ask the agent to edit your cart.
+  **View cart** on either page shows the current items and active checkouts.
+  A T-shirt (₹499) and power bank (₹999) trigger approval for ₹1,498 when
+  the agent checks out the cart. Adding items alone does not hold stock.
+- **Ten-minute inventory reservations** start when the backend accepts checkout.
+  Each order takes one budget slot. Closing the payment window leaves the hold
+  available under **Resume payment**. Verified failure or expiry frees stock.
+  A late capture that cannot be fulfilled records `inventory_review_required`
+  for manual reconciliation. Expiry does not cancel provider orders or reset
+  the spending budget.
 - **Real payment-decline and out-of-stock recovery** — proven against actual
   Razorpay test-mode declines, not a hardcoded "pretend this failed" branch,
   including a genuine out-of-stock race (stock dropping to zero between order
@@ -56,8 +99,10 @@ audit trail a human can read in plain language, live, as it happens.
 | Backend | Python 3.12 + FastAPI |
 | Agent LLM | Google Gemini (`gemini-3.5-flash-lite`, free tier), via `google-genai`, function calling |
 | Payments | Razorpay test-mode: Orders API, Checkout, Webhooks |
-| DB | SQLite |
-| Frontend | Next.js 16 + Tailwind v4 — merchant audit dashboard |
+| DB | PostgreSQL 16 via SQLAlchemy and psycopg, SQLite for lightweight tests |
+| Conversation history | Redis 7.4, last 10 completed turns per customer with a 30-minute idle timeout |
+| Search | Local MiniLM embeddings with ONNX Runtime, cosine similarity in a dedicated pgvector service and keyword overlap |
+| Frontend | Next.js 16 + Tailwind v4 — live sales, inventory and audit dashboard |
 | MCP | Official Python MCP SDK, isolated in its own venv (see below) |
 
 ```
@@ -67,18 +112,32 @@ backend/
   static/         Minimal test harnesses (checkout flow, buyer-agent chat)
   mcp_server/      Standalone MCP catalog server, its own venv
   catalog-schema.md
-frontend/         Next.js merchant audit dashboard (live timeline)
+frontend/         Next.js merchant analytics and audit trail
 docs/             Original implementation plan and build-agent instructions
 ```
 
 ## Running it
 
-**Backend:**
+**Backend**
+
+For a fresh installation, configure an empty PostgreSQL database in `DATABASE_URL`.
+On Windows with PostgreSQL 16 installed, run `./venv/Scripts/python local_postgres.py`
+from `backend` after installing dependencies and again after a reboot. This creates
+or starts a private server on port 55439. Use the password from
+`%LOCALAPPDATA%\TrustRail\pg16\app.key` in the example URL. Keep existing
+`.env` files and skip seeding on a migrated installation.
+
+To import an existing SQLite database, stop the application and run
+`./venv/Scripts/python -m app.migrate agentic_commerce.db` instead of seeding.
+The importer verifies copied rows and rejects a populated target. Old anonymous
+orders remain in the audit history without being assigned to new customers.
+
 ```bash
 cd backend
 python -m venv venv
 ./venv/Scripts/pip install -r requirements.txt   # venv/bin/pip on macOS/Linux
-cp ../env.backend.example .env                    # fill in real values
+docker compose up -d --wait redis                # Docker Desktop or Docker Compose
+cp -n ../env.backend.example .env                 # fresh setup only, fill in real values
 ./venv/Scripts/python -m app.seed                 # seed catalog + guardrail config
 ./venv/Scripts/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
@@ -93,7 +152,135 @@ npm install
 cp ../env.frontend.local.example .env.local
 npm run dev
 ```
-Open `http://localhost:3000`.
+Open `http://localhost:3000`. Use `http://localhost:8000` as the dashboard API
+base so both URLs use the same hostname for cookies. Buyers register on either
+buyer page. Create a dashboard account from the backend directory with
+`./venv/Scripts/python -m app.create_staff merchant you@example.com`.
+Use `admin` in place of `merchant` for access to the user list as well.
+
+### Phase 8 spending limits
+
+Select **Spending limits** on either buyer page. Existing buyer preferences
+remain under **Overall** and apply to both channels. Clear a shared value to
+manage it independently. Manual checkout has no additional default limits.
+AI defaults to ₹3,000 per purchase, ₹5,000 daily and approval above ₹1,000.
+Clearing the AI approval threshold restores the store default. Other blank
+amounts remove that limit. Relaxing an AI channel rule requires the buyer's
+password. Neither checkout method can override a store category restriction.
+
+Use `GET /api/me/limits` for preferences, usage and channel settings.
+`PATCH /api/me/limits` edits Overall. Append `/manual` or `/ai` for
+channel edits. The checkout route determines the channel, including for carts.
+Both the channel and shared budgets must cover the whole order. Each budget
+uses its own totals. Older orders without a purchase intent count as manual.
+The store transaction and daily cap columns are retained only for compatibility.
+Daily and monthly totals use the UTC creation date and include open, uncertain
+and retryable orders. Pending approvals are checked again when approved.
+Existing provider orders remain payable. Use **Clear memory** in chat to remove
+the account's assistant context without resetting orders, limits or audit records.
+Redis listens locally on port 56379. Set `REDIS_URL` for another instance.
+Restarting FastAPI retains context. Restarting this disposable Redis loses it.
+
+Cart clients use `GET /api/cart`, `POST /api/cart/items`, and `PATCH` or
+`DELETE /api/cart/items/{product_id}`. Use `DELETE /api/cart` to clear the basket.
+Pass the returned version to `POST /api/cart/checkout` and reuse the same
+`Idempotency-Key` when retrying a request. Re-read the cart after a conflict.
+`GET /api/cart/open-checkouts` lists the buyer's resumable orders.
+For multi-item purchases, read `items` on the order. The legacy `product_id`
+field refers to the first line.
+
+### Phase 9 emergency AI controls
+
+On either buyer page, **Disable AI purchasing** immediately stops new agent
+orders for that buyer. The default stop lasts until password-confirmed
+reactivation. Choose one hour or 24 hours for automatic resumption at the
+displayed time. A timed pause cannot shorten a longer or indefinite stop.
+The stop button in an AI approval dialog always disables indefinitely.
+
+**AI security** lists outstanding AI orders and the last 30 control events.
+Search, cart editing and manual checkout keep their existing rules. A stop
+revokes pending AI approvals permanently, including cart approvals. The
+same buyer lock serializes local purchase acceptance and revocation. Orders
+accepted before the stop may already be in flight or payable at Razorpay.
+The app hides AI payment resumption during a stop and continues processing
+verified payment events. Contact the merchant about unfamiliar orders.
+
+Authenticated buyer endpoints under `/api/me/limits/ai` include
+`GET /status`, `GET /security` and `POST /stop` with `duration` set to
+`indefinite`, `1h` or `24h`. Use the existing channel PATCH endpoint with
+`enabled` and the buyer's current password for early reactivation.
+
+### Merchant analytics
+
+Sign in at `http://localhost:3000` with a merchant or administrator account.
+**Overview** covers the last 30 UTC days by default. Change the dates to select
+up to 366 days inclusive. Orders are grouped by creation date and current status.
+Revenue sums paid orders in INR. Conversion divides paid orders by all created
+orders. The average uses only paid orders. A failed order that later succeeds
+counts once as paid. AI attribution comes from chat-initiated checkout. Older
+orders without a purchase intent appear as Legacy.
+
+Blocked checks count individual denials, including repeated checks. Top search
+matches count the first product returned by successful text searches since
+tracking began. The tracking table stores no query text or buyer identity.
+Inventory alerts always reflect current available stock after holds, regardless
+of date range. Orders marked for inventory review still count as paid.
+
+The ID filter applies to the transaction list and CSV across all matching
+pages. Expand an order ID for provider identifiers or choose View audit to open
+the full buyer timeline. The timeline can include other orders by that buyer.
+
+- `GET /api/analytics` accepts `start`, `end`, `order_id` and `page`.
+- `GET /api/analytics/export` exports the selected range and ID filter.
+- `GET /api/analytics/stream` sends authenticated server-sent events. PostgreSQL
+  uses LISTEN/NOTIFY on commit with one listener connection per open dashboard.
+  SQLite uses in-process notifications for single-worker development. On a
+  reconnect the client reads a fresh snapshot. Keep response buffering off
+  when proxying the stream.
+
+### Semantic search and evaluation
+
+For a new installation, install the backend requirements and set a unique
+`SEARCH_DB_PASSWORD` in `backend/.env` before starting the search database.
+Keep the password for subsequent restarts. From `backend`, after seeding the catalog, run
+
+```powershell
+./venv/Scripts/python -m app.embeddings
+docker compose up -d --wait redis search-db
+./venv/Scripts/python -m app.search
+```
+
+The first command verifies and caches the pinned MiniLM files in `.models`.
+The last initializes pgvector on port 55440. Only public product vectors and
+content digests are stored there. Price and stock always come from the main
+database. Changes to product text generate new vectors on the next relevant
+search. For this small catalog the service compares all filtered candidates.
+Without pgvector, local cosine scoring is used. If the model is missing,
+the shop displays a keyword-only notice.
+
+Try “charge my phone while travelling” in the shop. Enter the maximum price
+separately and select **In stock** to exclude unavailable items. The agent and
+MCP accept `query`, `max_price_inr` and `in_stock` on `search_catalog`.
+
+Run `./venv/Scripts/python -X utf8 -m app.evaluate` for a JSON report.
+It compares keyword and hybrid ranking on the same 18 product prompts plus
+three unrelated queries, and lists misses. The development set is scored
+separately. MRR@5 averages the reciprocal of the correct product's rank,
+with a zero for a miss. Both sets are small and hand-written.
+
+The six agent scenarios use a temporary in-memory database and simulated
+Razorpay orders. By default the tool plans are scripted. Add `--live` to
+send the fixtures to the configured Gemini model using API quota. This checks
+the shopping agent without Redis, HTTP or the optional upsell. The report
+checks target-specific tool calls, resulting orders, policy decisions and
+unknown product IDs. It cannot detect every unsupported statement in prose.
+Provider errors are reported separately. Supply `--input-rate` and
+`--output-rate` in USD per million tokens for an approximate per-case cost.
+
+With Redis running and the embedding model installed, run
+`./venv/Scripts/python -m unittest test_phase1` from the backend directory
+for all six phases. The suite defaults to temporary SQLite. Set
+`TRUSTRAIL_TEST_POSTGRES` to a PostgreSQL test URL to use a temporary schema.
 
 **Razorpay webhooks:** need a public HTTPS tunnel to `localhost:8000`
 (ngrok or Cloudflare's `cloudflared`) — point a Razorpay Dashboard webhook at
@@ -109,7 +296,7 @@ python -m venv venv
 ./venv/Scripts/python test_client.py    # proves it works, using the MCP SDK's own client
 ```
 
-**Resetting to a clean demo state** (clears test orders/audit history,
+**Resetting to a clean demo state** (clears carts, reservations, test orders and audit history,
 restores stock, leaves guardrail config untouched):
 ```bash
 cd backend && ./venv/Scripts/python -m app.reset_demo

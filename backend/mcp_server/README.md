@@ -3,7 +3,8 @@
 Re-exposes the same catalog data as the REST `/api/catalog` endpoints, but
 over the Model Context Protocol — so any MCP-compatible agent, not just our
 own buyer agent, can browse and quote this merchant's catalog. Read-only,
-reads the same SQLite file the main backend writes.
+using the public FastAPI catalog. Start FastAPI first on http://127.0.0.1:8000
+or set TRUSTRAIL_API_BASE in the server environment to change that address.
 
 **Deliberately isolated in its own venv.** Installing the `mcp` SDK into the
 main backend's venv upgraded `starlette` to a version incompatible with our

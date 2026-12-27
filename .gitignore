@@ -26,3 +26,6 @@ frontend/AGENTS.md
 
 # Editor/OS cruft
 .DS_Store
+backups/
+.trustrail-state/
+desktop.ini

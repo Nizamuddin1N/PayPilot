@@ -1,0 +1,754 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>TrustRail | Architecture and interview guide</title><style>
+*{box-sizing:border-box}body{margin:0;color:#17324a;background:#f4f7fb;font:17px/1.62 "Segoe UI",Arial,sans-serif}nav{position:fixed;inset:0 auto 0 0;width:270px;background:#102b40;color:white;padding:28px 19px;overflow:auto}nav a{display:block;color:#daedf4;text-decoration:none;font-size:14px;padding:6px;border-radius:5px;line-height:1.35}nav a:hover,nav a:focus{background:#285271}nav b{font-size:23px}main{margin-left:270px;padding:22px}section{background:white;max-width:1020px;margin:0 auto 24px;padding:clamp(18px,4vw,54px);border:1px solid #d8e4ef;border-radius:12px;overflow-wrap:anywhere}h1,h2,h3{line-height:1.2;letter-spacing:-.025em}h1{font-size:2.4em}h2{font-size:1.7em}h3{margin-top:1.6em}small,summary,a{color:#086860;font-weight:650}small{letter-spacing:.1em}pre{font:14px/1.6 Consolas,monospace;padding:18px;background:#102b40;color:#edf7ff;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere}summary{cursor:pointer;padding:10px 0}details{border-top:1px solid #dce5ee}table{border-collapse:collapse;width:100%;font-size:.94em}td,th{padding:12px;text-align:left;vertical-align:top;border-bottom:1px solid #dce5ee}th{background:#e7f0fc}li{margin-bottom:10px}.tip{background:#e6f6f1;padding:16px;border-left:4px solid #188778}svg{width:100%;height:auto}nav hr{border:0;border-top:1px solid #496477} @media(max-width:850px){nav{position:static;width:auto}main{margin:0;padding:6px}td,th{padding:6px;font-size:14px}}@media print{nav{display:none}main{margin:0;padding:0}section{border:0;break-before:page;padding:0}section:first-child{break-before:auto}tr,summary{break-inside:avoid}pre{color:black;background:white}}
+</style><nav><b>TrustRail</b><a href="#map">Architecture diagram</a><a href="#trace">Trace a purchase</a><hr><a href="#r0">1. health()</a><a href="#r1">2. get_catalog()</a><a href="#r2">3. get_quote()</a><a href="#r3">4. chat()</a><a href="#r4">5. create_order()</a><a href="#r5">6. get_order()</a><a href="#r6">7. verify_order()</a><a href="#r7">8. decline_order()</a><a href="#r8">9. razorpay_webhook()</a><a href="#r9">10. list_sessions()</a><a href="#r10">11. get_audit_trail()</a><hr><a href="#rules">Agent tools &amp; guardrails</a><a href="#state">Payment state &amp; risks</a><a href="#stack">Technology alternatives</a><a href="#practice">Mock interview</a></nav><main><section id="map"><small>01 &nbsp; / &nbsp; SYSTEM MAP</small><h1>TrustRail from chat to checkout</h1>
+<p>Follow one order through the merchant’s application. The Python backend is a <b>modular monolith</b>. Five routers organize one FastAPI app. The Next.js dashboard and optional MCP server run separately. Gemini and Razorpay are external services.</p>
+<a href="trustrail-architecture.svg" title="Open the full diagram"><svg xmlns="http://www.w3.org/2000/svg" width="1500" height="1220" viewBox="0 0 1500 1220" role="img" aria-label="TrustRail architecture by caller, handler and effect">
+<rect width="1500" height="1220" fill="#f5f8fb"/>
+<style>text{font-family:Segoe UI,Arial,sans-serif;fill:#132c43}.title{font-size:41px;font-weight:700}.cap{font-size:16px;letter-spacing:2px;font-weight:700;fill:#17655e}.h{font-size:23px;font-weight:650}.d{font-size:19px;fill:#40566d}.m{font-size:18px;font-family:Consolas,monospace;fill:#1456a3}</style><text x="48" y="61" class="title">TrustRail   /   System architecture</text>
+<text x="49" y="101" class="d">Razorpay test mode     •     Read each row from left to right. The same FastAPI application handles all HTTP routes.</text>
+<text x="50" y="157" class="cap">CALLER</text>
+<text x="475" y="157" class="cap">ENTRY POINT &amp; IMPLEMENTATION</text>
+<text x="1050" y="157" class="cap">DATA OR EFFECT</text>
+<rect x="45" y="178" width="365" height="108" rx="10" fill="#fff" stroke="#d7e1eb"/><text x="62" y="210" class="h">Buyer chat</text>
+<text x="62" y="239" class="d">Static HTML + JavaScript</text>
+<text x="62" y="268" class="d">Reuses a conversation ID</text>
+<path d="M419 232h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="464" y="178" width="519" height="108" rx="10" fill="#e7f0fc" stroke="#cddff3"/><text x="481" y="210" class="m">POST /api/agent/chat</text>
+<text x="481" y="239" class="d">chat → run_agent_turn ↔ Gemini API</text>
+<text x="481" y="268" class="d">Python runs tools and logs the results.</text>
+<path d="M992 232h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="1037" y="178" width="417" height="108" rx="10" fill="#e0f3ed" stroke="#c8e7dc"/><text x="1054" y="210" class="h">Agent tools</text>
+<text x="1054" y="239" class="d">Search · check rules · create order</text>
+<text x="1054" y="268" class="d">In-memory chat + SQLite events</text>
+<rect x="45" y="298" width="365" height="108" rx="10" fill="#fff" stroke="#d7e1eb"/><text x="62" y="330" class="h">Direct checkout</text>
+<text x="62" y="359" class="d">Static HTML + JavaScript</text>
+<text x="62" y="388" class="d">Also accessible by REST clients</text>
+<path d="M419 352h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="464" y="298" width="519" height="108" rx="10" fill="#e7f0fc" stroke="#cddff3"/><text x="481" y="330" class="m">GET /api/catalog   ·   POST /api/orders</text>
+<text x="481" y="359" class="d">get_catalog → product list</text>
+<text x="481" y="388" class="d">create_order starts a fresh session.</text>
+<path d="M992 352h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="1037" y="298" width="417" height="108" rx="10" fill="#e0f3ed" stroke="#c8e7dc"/><text x="1054" y="330" class="h">SQLite products and orders</text>
+<text x="1054" y="359" class="d">The direct flow skips Gemini.</text>
+<text x="1054" y="388" class="d">Quote and status reads are optional.</text>
+<rect x="45" y="418" width="365" height="108" rx="10" fill="#fff" stroke="#d7e1eb"/><text x="62" y="450" class="h">Both creation paths</text>
+<text x="62" y="479" class="d">create_order_impl or create_order</text>
+<text x="62" y="508" class="d">Uses the catalog price and stock</text>
+<path d="M419 472h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="464" y="418" width="519" height="108" rx="10" fill="#e7f0fc" stroke="#cddff3"/><text x="481" y="450" class="m">create_razorpay_order()</text>
+<text x="481" y="479" class="d">Backend → Razorpay Orders API</text>
+<text x="481" y="508" class="d">Convert INR to paise at this boundary.</text>
+<path d="M992 472h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="1037" y="418" width="417" height="108" rx="10" fill="#e0f3ed" stroke="#c8e7dc"/><text x="1054" y="450" class="h">SQLite order · created</text>
+<text x="1054" y="479" class="d">Store provider ID, log initiation.</text>
+<text x="1054" y="508" class="d">Return details to the browser.</text>
+<rect x="45" y="538" width="365" height="108" rx="10" fill="#fff" stroke="#d7e1eb"/><text x="62" y="570" class="h">Buyer’s browser</text>
+<text x="62" y="599" class="d">Both pages use checkout.js</text>
+<text x="62" y="628" class="d">Customer enters payment details</text>
+<path d="M419 592h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="464" y="538" width="519" height="108" rx="10" fill="#e7f0fc" stroke="#cddff3"/><text x="481" y="570" class="m">Razorpay Checkout  ·  browser SDK</text>
+<text x="481" y="599" class="d">Chat shows Pay Now. Direct opens on Buy.</text>
+<text x="481" y="628" class="d">Checkout returns a browser event.</text>
+<path d="M992 592h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="1037" y="538" width="417" height="108" rx="10" fill="#e0f3ed" stroke="#c8e7dc"/><text x="1054" y="570" class="h">Browser callback</text>
+<text x="1054" y="599" class="d">Success → send signed fields</text>
+<text x="1054" y="628" class="d">Failure → report decline</text>
+<rect x="45" y="658" width="365" height="108" rx="10" fill="#fff" stroke="#d7e1eb"/><text x="62" y="690" class="h">Both buyer pages</text>
+<text x="62" y="719" class="d">Send the local order ID in the URL</text>
+<text x="62" y="748" class="d">The decline report is unsigned.</text>
+<path d="M419 712h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="464" y="658" width="519" height="108" rx="10" fill="#e7f0fc" stroke="#cddff3"/><text x="481" y="690" class="m">POST /api/orders/{order_id}/verify</text>
+<text x="481" y="719" class="m">POST /api/orders/{order_id}/decline</text>
+<text x="481" y="748" class="d">Verify success locally with the SDK.</text>
+<path d="M992 712h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="1037" y="658" width="417" height="108" rx="10" fill="#e0f3ed" stroke="#c8e7dc"/><text x="1054" y="690" class="h">Shared status functions</text>
+<text x="1054" y="719" class="d">_mark_paid or _mark_failed</text>
+<text x="1054" y="748" class="d">Update stock or handle failure.</text>
+<rect x="45" y="778" width="365" height="108" rx="10" fill="#fff" stroke="#d7e1eb"/><text x="62" y="810" class="h">Razorpay server</text>
+<text x="62" y="839" class="d">Independent of the browser</text>
+<text x="62" y="868" class="d">Either signal can arrive first.</text>
+<path d="M419 832h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="464" y="778" width="519" height="108" rx="10" fill="#e7f0fc" stroke="#cddff3"/><text x="481" y="810" class="m">POST /api/webhooks/razorpay</text>
+<text x="481" y="839" class="d">Verify raw body with webhook secret.</text>
+<text x="481" y="868" class="d">Match by Razorpay order ID.</text>
+<path d="M992 832h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="1037" y="778" width="417" height="108" rx="10" fill="#e0f3ed" stroke="#c8e7dc"/><text x="1054" y="810" class="h">Same status functions</text>
+<text x="1054" y="839" class="d">Write order and audit events.</text>
+<text x="1054" y="868" class="d">Repeated paid updates return early.</text>
+<rect x="45" y="898" width="365" height="108" rx="10" fill="#fff" stroke="#d7e1eb"/><text x="62" y="930" class="h">Merchant dashboard</text>
+<text x="62" y="959" class="d">Next.js + React</text>
+<text x="62" y="988" class="d">Refresh every 5 s / 2 s</text>
+<path d="M419 952h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="464" y="898" width="519" height="108" rx="10" fill="#e7f0fc" stroke="#cddff3"/><text x="481" y="930" class="m">GET /api/audit/sessions</text>
+<text x="481" y="959" class="m">GET /api/audit/{session_id}</text>
+<text x="481" y="988" class="d">Read summaries and the selected timeline.</text>
+<path d="M992 952h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="1037" y="898" width="417" height="108" rx="10" fill="#e0f3ed" stroke="#c8e7dc"/><text x="1054" y="930" class="h">SQLite audit_log</text>
+<text x="1054" y="959" class="d">Group by session, then read events.</text>
+<text x="1054" y="988" class="d">React formats the timeline.</text>
+<rect x="45" y="1018" width="365" height="108" rx="10" fill="#fff" stroke="#d7e1eb"/><text x="62" y="1050" class="h">External MCP client</text>
+<text x="62" y="1079" class="d">Separate Python process</text>
+<text x="62" y="1108" class="d">Uses standard input and output</text>
+<path d="M419 1072h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="464" y="1018" width="519" height="108" rx="10" fill="#e7f0fc" stroke="#cddff3"/><text x="481" y="1050" class="m">search_catalog   ·   get_quote</text>
+<text x="481" y="1079" class="d">MCP server → sqlite3 → default DB file</text>
+<text x="481" y="1108" class="d">Independent of the FastAPI routes.</text>
+<path d="M992 1072h34m-9 -8l9 8 -9 8" fill="none" stroke="#527a99" stroke-width="2.6"/><rect x="1037" y="1018" width="417" height="108" rx="10" fill="#e0f3ed" stroke="#c8e7dc"/><text x="1054" y="1050" class="h">Catalog reads only</text>
+<text x="1054" y="1079" class="d">Price and stock snapshots</text>
+<text x="1054" y="1108" class="d">No payment tools or reservations.</text>
+<text x="47" y="1183" class="h">Policy limit</text>
+<text x="204" y="1183" class="d">The guardrail tool returns advice. Neither creation path requires a stored approval. Order creation precedes payment.</text>
+</svg></a>
+<p>Each row shows a relationship. Some rows are alternatives. A webhook can arrive before a browser callback. Open the diagram above to zoom, or use the <a href="trustrail-architecture.mmd">editable Mermaid flowchart</a>.</p>
+<h3>What changed from the old drawing?</h3>
+<ul><li>The direct page calls the catalog and order routes. The agent runs separate Python implementations in the same process. They share the Razorpay client helper.</li><li>The backend sends an order creation request to Razorpay. The browser opens Checkout. Both signature checks run locally. A decline report from the browser has no signature.</li><li>The guardrail tool is optional in the execution path. The upsell runs after order creation, before payment. Neither quotes nor pending orders hold inventory.</li><li>The dashboard reads SQLite through HTTP. MCP reads the default file through sqlite3. The Gemini buyer never calls that MCP server.</li></ul>
+<p class="tip">Source review of the repository, not a live transaction. Examples use fictional IDs and times. Prices and quantities come from seed.py and may differ from a running database. Code panels show actual function bodies at review time. Route and retry decorators are described separately.</p></section>
+<section id="trace"><small>02 &nbsp; / &nbsp; FOLLOW ONE PURCHASE</small><h2>Why does one purchase have so many IDs?</h2>
+<p>Imagine you ask for wireless earbuds under ₹2,000. You have described a budget. The store also has a policy for purchases above ₹1,000. These are independent decisions.</p>
+<ol><li><b>Session S1</b> connects two messages. The first might produce a confirmation question. The second, “Yes”, can reuse the model history. A browser refresh loses the page variable. A server restart loses the in-memory dictionary.</li>
+<li><b>Product ele-001</b> identifies the seeded earbuds. The database price is ₹1,799. The agent can request a check and then create an order. No saved approval is required by that function.</li>
+<li><b>Provider order order_R1</b> comes from the external Orders API. The amount sent is 179,900 paise. <b>Local order L1</b> is the merchant’s UUID saved afterward. It links S1, ele-001, order_R1 and the price at creation. Stock remains 25.</li>
+<li><b>Payment pay_P1</b> identifies the payment attempt. If the verified callback arrives first, the local order becomes paid and stock falls to 24. If a capture webhook arrives later, the paid check skips the second update.</li>
+<li><b>Audit event ID</b> identifies an individual log row. Many events share S1. The dashboard groups them. The chat itself lives elsewhere.</li></ol>
+<h3>Read a request like a developer</h3><pre>GET /api/catalog/ele-001/quote
+ ↑       ↑          ↑
+method  route      product_id in the path
+
+GET /api/catalog?category=Electronics&amp;max_price=2000
+                 └─ optional query parameters
+
+POST /api/orders
+{"product_id":"ele-001"}   ← JSON body</pre>
+<p>An endpoint pairs an HTTP method with a path. GET reads data. POST submits work. A handler is the Python function registered for that combination. An internal function runs without another HTTP request. A webhook is an HTTP route called by the payment provider.</p>
+<p><b>Common setup.</b> Uvicorn serves app.main:app. The decorators register routes. Pydantic parses declared inputs. Depends(get_db) supplies a SQLAlchemy session to most handlers and closes it in finally. This unit of database work is separate from the chat session. Explicit commit saves changes. refresh reloads a row. A response model shapes the fields sent back.</p>
+<p><b>Other URLs.</b> FastAPI mounts /test/agent-chat.html and /test/checkout.html from backend/static. Next.js serves the dashboard at / on its own development server. FastAPI’s default /docs, /redoc and /openapi.json describe the API. These pages and the static mount are outside the eleven application handlers.</p></section><section id="r0"><small>03 &nbsp; / &nbsp; ENDPOINT 1 OF 11</small><h2>GET /health</h2><h3>Can the application answer?</h3><p>A developer or monitor can ask whether the Python process serves HTTP. This route accepts no parameters, opens no database session and always returns the same dictionary when reached.</p><pre>GET /health
+→ 200  {"status":"ok"}</pre><h3>Inside health()</h3><p>main.py registers five routers and mounts the static directory. At import time it also calls Base.metadata.create_all to create missing tables. Seeding the catalog and rules is a separate command. A startup error can keep even this route offline.</p><p>A running process can still have expired provider credentials or a database that stopped responding. A 200 here only demonstrates liveness. A separate readiness check could query the database and confirm that configuration exists without placing an order.</p><h3>Read the implementation</h3><details><summary>health() &nbsp; · &nbsp; main.py line 31</summary><a href="../backend/app/main.py">backend/app/main.py</a><pre>def health():
+    return {"status": "ok"}</pre></details><details><summary>get_db() &nbsp; · &nbsp; database.py line 12</summary><a href="../backend/app/database.py">backend/app/database.py</a><pre>def get_db():
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()</pre></details><h3>Try answering aloud</h3><details><summary>Why can chat fail while health succeeds?</summary><p>The health function never calls Gemini. It can return 200 while Gemini calls fail or a required guardrail row is missing.</p></details></section><section id="r1"><small>03 &nbsp; / &nbsp; ENDPOINT 2 OF 11</small><h2>GET /api/catalog</h2><h3>How does a buyer find a product?</h3><p>checkout.html loads the entire catalog on page load and refreshes after payment or decline. An external HTTP client can use filters. The chat agent uses a separate Python function. All three query parameters are optional. max_price is an integer in rupees. A nonnumeric value normally produces 422.</p><pre>GET /api/catalog?category=Electronics&amp;max_price=2000&amp;tags=wireless,audio
+→ 200  [ele-001 · ₹1,799 · 25 left, ele-006 · ₹1,599 · 0 left]  (abridged)</pre><h3>Inside get_catalog()</h3><p>db.query(Product) builds a query. Each filter adds a condition. Category uses equality and price uses ≤. Calling .all() executes the SQL. Python then splits the comma-separated tags, trims whitespace, lowercases them and tests set intersection. One shared tag is sufficient. Category and price must both match when supplied.</p><p>_to_out decodes stored tag text into a list. ProductOut includes id, name, description, price_inr, category, stock, policy_returns, policy_shipping and tags. No matches gives 200 with []. Zero-stock products remain visible. This REST read writes no catalog_query event. Larger catalogs would benefit from database tag filtering and pagination before returning rows.</p><h3>Read the implementation</h3><details><summary>get_catalog() &nbsp; · &nbsp; catalog.py line 30</summary><a href="../backend/app/routers/catalog.py">backend/app/routers/catalog.py</a><pre>def get_catalog(
+    category: Optional[str] = None,
+    max_price: Optional[int] = None,
+    tags: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    query = db.query(Product)
+    if category:
+        query = query.filter(Product.category == category)
+    if max_price is not None:
+        query = query.filter(Product.price_inr &lt;= max_price)
+    products = query.all()
+
+    if tags:
+        wanted = {t.strip().lower() for t in tags.split(",") if t.strip()}
+        products = [
+            p
+            for p in products
+            if wanted &amp; {t.lower() for t in (json.loads(p.tags) if p.tags else [])}
+        ]
+
+    return [_to_out(p) for p in products]</pre></details><details><summary>_to_out() &nbsp; · &nbsp; catalog.py line 15</summary><a href="../backend/app/routers/catalog.py">backend/app/routers/catalog.py</a><pre>def _to_out(p: Product) -&gt; ProductOut:
+    return ProductOut(
+        id=p.id,
+        name=p.name,
+        description=p.description,
+        price_inr=p.price_inr,
+        category=p.category,
+        stock=p.stock,
+        policy_returns=p.policy_returns,
+        policy_shipping=p.policy_shipping,
+        tags=json.loads(p.tags) if p.tags else [],
+    )</pre></details><h3>Try answering aloud</h3><details><summary>Why did a speaker appear when I wanted earbuds?</summary><p>The filters match tags, not product meaning. Both products have audio and wireless tags. The caller must still select the right product and check stock.</p></details></section><section id="r2"><small>03 &nbsp; / &nbsp; ENDPOINT 3 OF 11</small><h2>GET /api/catalog/{product_id}/quote</h2><h3>What does a quote promise?</h3><p>An external client can look up one product without loading the catalog. The path supplies its ID. Neither built-in buyer page requires this endpoint. Example time assumes the server read the row at 10:00 UTC.</p><pre>GET /api/catalog/ele-001/quote
+→ 200  {"product_id":"ele-001","price_inr":1799,"available":true,"quote_expires_at":"2030-01-01T10:10:00+00:00"}</pre><h3>Inside get_quote()</h3><p>The handler looks up Product.id. A missing row raises 404. An existing row returns its current price and a Boolean computed from stock > 0. It adds ten minutes to the current UTC time and serializes it as an ISO timestamp. A sold-out product gives 200 with available=false.</p><p>There is no quote table, signature, reservation or expiry check in the order path. If stock drops to zero one minute later, direct creation returns 409. The catalog documentation overstates the guarantee. A binding quote would require an order-time check of an issued price and expiry. Holding stock would also require a reservation with release logic.</p><h3>Read the implementation</h3><details><summary>get_quote() &nbsp; · &nbsp; catalog.py line 55</summary><a href="../backend/app/routers/catalog.py">backend/app/routers/catalog.py</a><pre>def get_quote(product_id: str, db: Session = Depends(get_db)):
+    product = db.query(Product).filter(Product.id == product_id).first()
+    if not product:
+        raise HTTPException(status_code=404, detail="product not found")
+
+    expires = datetime.now(timezone.utc) + timedelta(minutes=10)
+    return QuoteOut(
+        product_id=product.id,
+        price_inr=product.price_inr,
+        available=product.stock &gt; 0,
+        quote_expires_at=expires.isoformat(),
+    )</pre></details><h3>Try answering aloud</h3><details><summary>Does a UUID on an MCP quote lock the price?</summary><p>No. The MCP server generates an identifier but never persists or redeems it. Neither ordering path takes a quote ID.</p></details></section><section id="r3"><small>03 &nbsp; / &nbsp; ENDPOINT 4 OF 11</small><h2>POST /api/agent/chat</h2><h3>How can one HTTP request run several tools?</h3><p>agent-chat.html sends ChatRequest with a required string message and optional session_id. A missing message normally gives 422. The UI trims empty input but the schema has no minimum length. chat() reuses a truthy session ID or creates a UUID. get_history uses setdefault to return a mutable list for that key. Appending updates the in-process history, including previous tool results.</p><pre>POST /api/agent/chat
+{"session_id":null,"message":"Find wireless earbuds under ₹2,000."}
+→ 200  {"session_id":"S1","reply":"The earbuds cost ₹1,799. Proceed?","order":null,"upsell":null}
+POST /api/agent/chat
+{"session_id":"S1","message":"Yes, please proceed."}
+→ 200  reply + optional order card + optional suggestion</pre><h3>Inside chat()</h3><p>run_agent_turn appends the user text and calls Gemini with three function declarations. While the first candidate requests functions, Python appends the model turn, logs each request, dispatches the named tool, logs the result and sends structured function responses back. This repeats until text arrives. A chat turn can use zero, one or several tools. The browser makes one chat request per message. A follow-up confirmation is another message.</p><p>ChatResponse separates prose from structured data. Only the last successful order of the turn becomes a card. chat() adds the public key ID and currency defaults to INR. On normal completion suggest_upsell may run another Gemini conversation before returning. Tenacity allows four attempts per model call, waiting about 2, 2 and 4 seconds. Exhausted calls log llm_unavailable and can return 200 with fallback text and any existing order. Tool exceptions and malformed candidates lack that same protection. There is no loop limit or duplicate-order key.</p><h3>Read the implementation</h3><details><summary>chat() &nbsp; · &nbsp; agent.py line 15</summary><a href="../backend/app/routers/agent.py">backend/app/routers/agent.py</a><pre>def chat(req: ChatRequest, db: Session = Depends(get_db)):
+    session_id = req.session_id or str(uuid.uuid4())
+    result = run_agent_turn(db, session_id, req.message)
+
+    order = None
+    if result["order"]:
+        order = ChatOrder(
+            order_id=result["order"]["order_id"],
+            razorpay_order_id=result["order"]["razorpay_order_id"],
+            razorpay_key_id=RAZORPAY_KEY_ID,
+            amount_inr=result["order"]["amount_inr"],
+            status=result["order"]["status"],
+            product_name=result["order"]["product_name"],
+        )
+
+    return ChatResponse(session_id=session_id, reply=result["reply"], order=order, upsell=result.get("upsell"))</pre></details><details><summary>run_agent_turn() &nbsp; · &nbsp; gemini_agent.py line 85</summary><a href="../backend/app/gemini_agent.py">backend/app/gemini_agent.py</a><pre>def run_agent_turn(db: Session, session_id: str, user_message: str) -&gt; dict:
+    """Returns {"reply": str, "order": dict | None}. `order` carries the most
+    recent successful create_order result from this turn, if any — the frontend
+    needs that structured data to open Razorpay Checkout; it can't be parsed back
+    out of the model's prose reply."""
+    contents = get_history(session_id)
+    contents.append(types.Content(role="user", parts=[types.Part(text=user_message)]))
+    last_order = None
+    last_product_id = None
+
+    try:
+        response = call_gemini(contents)
+    except Exception as e:
+        log_audit(db, session_id, "llm_unavailable", {"stage": "initial_call", "error": f"{type(e).__name__}: {e}"})
+        return {"reply": "The assistant is briefly unavailable, please retry in a moment.", "order": None, "upsell": None}
+
+    candidate = response.candidates[0]
+
+    # Loop while Gemini keeps asking for tool calls, feeding results back each time.
+    while any(part.function_call for part in candidate.content.parts):
+        contents.append(candidate.content)  # the model's turn, including function_call parts
+        function_response_parts = []
+
+        for part in candidate.content.parts:
+            if not part.function_call:
+                continue
+            fn_name = part.function_call.name
+            fn_args = dict(part.function_call.args)
+
+            log_audit(db, session_id, f"{fn_name}_requested", fn_args)
+            result = execute_tool(db, session_id, fn_name, fn_args)
+            log_audit(db, session_id, f"{fn_name}_result", result)
+
+            if fn_name == "create_order" and "order_id" in result:
+                last_order = result
+                last_product_id = fn_args.get("product_id")
+
+            function_response_parts.append(
+                types.Part.from_function_response(name=fn_name, response=result)
+            )
+
+        contents.append(types.Content(role="user", parts=function_response_parts))
+
+        try:
+            response = call_gemini(contents)
+        except Exception as e:
+            log_audit(db, session_id, "llm_unavailable", {"stage": "after_tool_call", "error": f"{type(e).__name__}: {e}"})
+            return {"reply": "The assistant is briefly unavailable, please retry in a moment.", "order": last_order, "upsell": None}
+
+        candidate = response.candidates[0]
+
+    contents.append(candidate.content)  # persist the assistant's final reply for the next turn
+    final_text = "".join(part.text for part in candidate.content.parts if part.text)
+
+    upsell = suggest_upsell(db, session_id, last_product_id) if last_order and last_product_id else None
+    return {"reply": final_text, "order": last_order, "upsell": upsell}</pre></details><details><summary>get_history() &nbsp; · &nbsp; sessions.py line 10</summary><a href="../backend/app/sessions.py">backend/app/sessions.py</a><pre>def get_history(session_id: str) -&gt; list[types.Content]:
+    return _conversations.setdefault(session_id, [])</pre></details><details><summary>call_gemini() &nbsp; · &nbsp; gemini_agent.py line 62</summary><a href="../backend/app/gemini_agent.py">backend/app/gemini_agent.py</a><pre>def call_gemini(contents):
+    return client.models.generate_content(
+        model=GEMINI_MODEL,
+        contents=contents,
+        config=types.GenerateContentConfig(tools=[tools]),
+    )</pre></details><details><summary>execute_tool() &nbsp; · &nbsp; gemini_agent.py line 70</summary><a href="../backend/app/gemini_agent.py">backend/app/gemini_agent.py</a><pre>def execute_tool(db: Session, session_id: str, fn_name: str, fn_args: dict) -&gt; dict:
+    if fn_name == "search_catalog":
+        return search_catalog_impl(
+            db, session_id,
+            category=fn_args.get("category"),
+            max_price_inr=fn_args.get("max_price_inr"),
+            tags=fn_args.get("tags"),
+        )
+    if fn_name == "check_guardrails":
+        return check_guardrails_impl(db, session_id, fn_args["product_id"], fn_args["amount_inr"])
+    if fn_name == "create_order":
+        return create_order_impl(db, session_id, fn_args["product_id"])
+    return {"error": f"unknown tool {fn_name}"}</pre></details><details><summary>search_catalog_impl() &nbsp; · &nbsp; agent_tools.py line 17</summary><a href="../backend/app/agent_tools.py">backend/app/agent_tools.py</a><pre>def search_catalog_impl(db: Session, session_id: str, category: str | None, max_price_inr: int | None, tags: list | None) -&gt; dict:
+    query = db.query(Product)
+    if category:
+        query = query.filter(Product.category == category)
+    if max_price_inr is not None:
+        query = query.filter(Product.price_inr &lt;= max_price_inr)
+    products = query.all()
+
+    if tags:
+        wanted = {t.strip().lower() for t in tags}
+        products = [
+            p for p in products
+            if wanted &amp; {t.lower() for t in (json.loads(p.tags) if p.tags else [])}
+        ]
+
+    results = [
+        {
+            "id": p.id, "name": p.name, "price_inr": p.price_inr,
+            "category": p.category, "stock": p.stock, "tags": json.loads(p.tags) if p.tags else [],
+        }
+        for p in products
+    ]
+    log_audit(db, session_id, "catalog_query", {
+        "filters": {"category": category, "max_price_inr": max_price_inr, "tags": tags},
+        "result_count": len(results),
+    })
+    return {"products": results}</pre></details><details><summary>check_guardrails_impl() &nbsp; · &nbsp; agent_tools.py line 46</summary><a href="../backend/app/agent_tools.py">backend/app/agent_tools.py</a><pre>def check_guardrails_impl(db: Session, session_id: str, product_id: str, amount_inr: int) -&gt; dict:
+    return check_guardrails(db, product_id, amount_inr, session_id)</pre></details><details><summary>check_guardrails() &nbsp; · &nbsp; guardrails.py line 31</summary><a href="../backend/app/guardrails.py">backend/app/guardrails.py</a><pre>def check_guardrails(db: Session, product_id: str, amount_inr: int, session_id: str) -&gt; dict:
+    g = get_guardrail_config(db)
+    product = db.query(Product).filter(Product.id == product_id).first()
+    if not product:
+        result = {"allowed": False, "reason": f"product '{product_id}' not found"}
+        log_audit(db, session_id, "guardrail_check", {**result, "amount_inr": amount_inr, "product_id": product_id})
+        return result
+
+    blocked_categories = json.loads(g.blocked_categories) if g.blocked_categories else []
+
+    if product.category in blocked_categories:
+        result = {"allowed": False, "reason": f"category '{product.category}' is blocked"}
+    elif amount_inr &gt; g.max_txn_inr:
+        result = {"allowed": False, "reason": f"₹{amount_inr} exceeds hard cap ₹{g.max_txn_inr}"}
+    elif amount_inr &gt; g.confirm_above_inr:
+        result = {"allowed": "needs_confirmation", "reason": f"₹{amount_inr} exceeds ₹{g.confirm_above_inr}, human confirmation required"}
+    elif get_daily_spend(db, session_id) + amount_inr &gt; g.max_daily_spend_inr:
+        result = {"allowed": False, "reason": "would exceed daily spend cap"}
+    else:
+        result = {"allowed": True, "reason": "within all bounds"}
+
+    log_audit(db, session_id, "guardrail_check", {**result, "amount_inr": amount_inr, "product_id": product_id})
+    return result</pre></details><details><summary>get_daily_spend() &nbsp; · &nbsp; guardrails.py line 20</summary><a href="../backend/app/guardrails.py">backend/app/guardrails.py</a><pre>def get_daily_spend(db: Session, session_id: str) -&gt; int:
+    """Sum of paid orders for this session, today (UTC)."""
+    today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    orders = (
+        db.query(Order)
+        .filter(Order.session_id == session_id, Order.status == "paid", Order.created_at &gt;= today_start)
+        .all()
+    )
+    return sum(o.amount_inr for o in orders)</pre></details><details><summary>create_order_impl() &nbsp; · &nbsp; agent_tools.py line 50</summary><a href="../backend/app/agent_tools.py">backend/app/agent_tools.py</a><pre>def create_order_impl(db: Session, session_id: str, product_id: str) -&gt; dict:
+    product = db.query(Product).filter(Product.id == product_id).first()
+    if not product:
+        return {"error": "product not found"}
+    if product.stock &lt;= 0:
+        return {"error": "out of stock"}
+
+    rzp_order = create_razorpay_order(product.price_inr, product.id, session_id)
+
+    order = Order(
+        id=str(uuid.uuid4()),
+        session_id=session_id,
+        razorpay_order_id=rzp_order["id"],
+        product_id=product.id,
+        amount_inr=product.price_inr,
+        status="created",
+    )
+    db.add(order)
+    db.commit()
+    db.refresh(order)
+
+    log_audit(db, session_id, "payment_initiated", {
+        "order_id": order.id, "razorpay_order_id": order.razorpay_order_id,
+        "product_id": product.id, "amount_inr": product.price_inr,
+    })
+
+    return {
+        "order_id": order.id,
+        "razorpay_order_id": order.razorpay_order_id,
+        "amount_inr": order.amount_inr,
+        "status": order.status,
+        "product_name": product.name,
+    }</pre></details><details><summary>suggest_upsell() &nbsp; · &nbsp; upsell.py line 44</summary><a href="../backend/app/upsell.py">backend/app/upsell.py</a><pre>def suggest_upsell(db: Session, session_id: str, purchased_product_id: str) -&gt; str | None:
+    product = db.query(Product).filter(Product.id == purchased_product_id).first()
+    if not product:
+        return None
+    tags = json.loads(product.tags) if product.tags else []
+
+    prompt = (
+        f"A customer just bought '{product.name}' (category: {product.category}, tags: {tags}). "
+        "Use search_catalog to find ONE complementary item — a DIFFERENT product, not this one, and only "
+        "one with stock greater than 0 — that pairs well with this purchase, then write a single short, "
+        "friendly one-sentence upsell pitch for that item including its price. If nothing in stock fits "
+        "well, just say there's no good suggestion right now."
+    )
+    contents = [types.Content(role="user", parts=[types.Part(text=prompt)])]
+
+    try:
+        response = _call_gemini(contents)
+    except Exception as e:
+        log_audit(db, session_id, "llm_unavailable", {"stage": "upsell", "error": f"{type(e).__name__}: {e}"})
+        return None
+
+    candidate = response.candidates[0]
+    candidates_considered: list[str] = []
+
+    while any(part.function_call for part in candidate.content.parts):
+        contents.append(candidate.content)
+        function_response_parts = []
+        for part in candidate.content.parts:
+            if not part.function_call:
+                continue
+            fn_args = dict(part.function_call.args)
+            result = search_catalog_impl(
+                db, session_id,
+                category=fn_args.get("category"),
+                max_price_inr=fn_args.get("max_price_inr"),
+                tags=fn_args.get("tags"),
+            )
+            result["products"] = [
+                p for p in result["products"] if p["id"] != purchased_product_id and p["stock"] &gt; 0
+            ]
+            candidates_considered.extend(p["id"] for p in result["products"])
+            function_response_parts.append(types.Part.from_function_response(name="search_catalog", response=result))
+        contents.append(types.Content(role="user", parts=function_response_parts))
+
+        try:
+            response = _call_gemini(contents)
+        except Exception as e:
+            log_audit(db, session_id, "llm_unavailable", {"stage": "upsell_after_tool", "error": f"{type(e).__name__}: {e}"})
+            return None
+        candidate = response.candidates[0]
+
+    pitch = "".join(part.text for part in candidate.content.parts if part.text).strip()
+    if pitch:
+        # candidates_considered lists everything search_catalog returned to the model
+        # across its call(s) — we don't guess which one it picked, since that can only
+        # be reliably read from the pitch text itself (kept as one tool, per plan section 9).
+        log_audit(db, session_id, "upsell_suggested", {
+            "base_product_id": purchased_product_id,
+            "candidates_considered": candidates_considered,
+            "pitch": pitch,
+        })
+    return pitch or None</pre></details><h3>Try answering aloud</h3><details><summary>Can an assistant reply prove that payment happened?</summary><p>No. Even a structured order only says creation succeeded. An upsell can appear before Checkout. Payment status comes from separate handlers, and those handlers do not append a payment result to the model history.</p></details></section><section id="r4"><small>03 &nbsp; / &nbsp; ENDPOINT 5 OF 11</small><h2>POST /api/orders</h2><h3>What happens when a customer clicks Buy?</h3><p>checkout.html sends only a product ID. This direct route creates a fresh session UUID for every accepted order. The chat tool calls create_order_impl directly and keeps its chat session. Each path handles a single unit. Neither one checks a saved approval or accepts an amount from the buyer as the price.</p><pre>POST /api/orders
+{"product_id":"ele-001"}
+→ 200  {"order_id":"L1","razorpay_order_id":"order_R1","razorpay_key_id":"PUBLIC_KEY_ID","amount_inr":1799,"currency":"INR","status":"created"}</pre><h3>Inside create_order()</h3><p>The route reads Product by ID. Missing gives 404 and zero stock gives 409. The agent tool returns an error dictionary instead. Both pass the catalog price to create_razorpay_order. The helper multiplies 1,799 by 100 once and sends 179,900 paise, INR and notes containing product and session IDs. Razorpay creates its order first. Python then generates the local UUID, adds the row, commits, refreshes and records payment_initiated in another commit.</p><p>The direct page opens Checkout immediately. Chat displays Pay Now. No stock has been reserved or deducted. If the remote call succeeds and the local commit fails, there can be an unmatched provider order. Repeating a request may create another order. A stronger design would persist a unique purchase intent first, correlate provider events, and reconcile uncertain results before retrying.</p><h3>Read the implementation</h3><details><summary>create_order() &nbsp; · &nbsp; orders.py line 50</summary><a href="../backend/app/routers/orders.py">backend/app/routers/orders.py</a><pre>def create_order(req: CreateOrderRequest, db: Session = Depends(get_db)):
+    product = db.query(Product).filter(Product.id == req.product_id).first()
+    if not product:
+        raise HTTPException(status_code=404, detail="product not found")
+    if product.stock &lt;= 0:
+        raise HTTPException(status_code=409, detail="out of stock")
+
+    session_id = str(uuid.uuid4())
+    rzp_order = create_razorpay_order(product.price_inr, product.id, session_id)
+
+    order = Order(
+        id=str(uuid.uuid4()),
+        session_id=session_id,
+        razorpay_order_id=rzp_order["id"],
+        product_id=product.id,
+        amount_inr=product.price_inr,
+        status="created",
+    )
+    db.add(order)
+    db.commit()
+    db.refresh(order)
+
+    log_audit(db, session_id, "payment_initiated", {
+        "order_id": order.id, "razorpay_order_id": order.razorpay_order_id,
+        "product_id": product.id, "amount_inr": product.price_inr,
+    })
+
+    return CreateOrderResponse(
+        order_id=order.id,
+        razorpay_order_id=order.razorpay_order_id,
+        razorpay_key_id=RAZORPAY_KEY_ID,
+        amount_inr=order.amount_inr,
+        status=order.status,
+    )</pre></details><details><summary>create_order_impl() &nbsp; · &nbsp; agent_tools.py line 50</summary><a href="../backend/app/agent_tools.py">backend/app/agent_tools.py</a><pre>def create_order_impl(db: Session, session_id: str, product_id: str) -&gt; dict:
+    product = db.query(Product).filter(Product.id == product_id).first()
+    if not product:
+        return {"error": "product not found"}
+    if product.stock &lt;= 0:
+        return {"error": "out of stock"}
+
+    rzp_order = create_razorpay_order(product.price_inr, product.id, session_id)
+
+    order = Order(
+        id=str(uuid.uuid4()),
+        session_id=session_id,
+        razorpay_order_id=rzp_order["id"],
+        product_id=product.id,
+        amount_inr=product.price_inr,
+        status="created",
+    )
+    db.add(order)
+    db.commit()
+    db.refresh(order)
+
+    log_audit(db, session_id, "payment_initiated", {
+        "order_id": order.id, "razorpay_order_id": order.razorpay_order_id,
+        "product_id": product.id, "amount_inr": product.price_inr,
+    })
+
+    return {
+        "order_id": order.id,
+        "razorpay_order_id": order.razorpay_order_id,
+        "amount_inr": order.amount_inr,
+        "status": order.status,
+        "product_name": product.name,
+    }</pre></details><details><summary>create_razorpay_order() &nbsp; · &nbsp; razorpay_client.py line 15</summary><a href="../backend/app/razorpay_client.py">backend/app/razorpay_client.py</a><pre>def create_razorpay_order(amount_inr: int, product_id: str, session_id: str) -&gt; dict:
+    amount_paise = amount_inr * 100  # &lt;-- the one conversion, per plan section 6
+    return client.order.create(
+        {
+            "amount": amount_paise,
+            "currency": "INR",
+            "notes": {"product_id": product_id, "session_id": session_id},
+        }
+    )</pre></details><details><summary>log_audit() &nbsp; · &nbsp; audit.py line 11</summary><a href="../backend/app/audit.py">backend/app/audit.py</a><pre>def log_audit(db: Session, session_id: str, event_type: str, detail: dict) -&gt; None:
+    db.add(AuditLog(session_id=session_id, event_type=event_type, detail=json.dumps(detail)))
+    db.commit()</pre></details><h3>Try answering aloud</h3><details><summary>Why are there two IDs for one order?</summary><p>TrustRail uses its own ID for URLs and local lookups. The provider assigns a different order ID for Checkout and webhook correlation. A payment attempt has a third ID.</p></details></section><section id="r5"><small>03 &nbsp; / &nbsp; ENDPOINT 6 OF 11</small><h2>GET /api/orders/{order_id}</h2><h3>Which status does the store know?</h3><p>A caller supplies the local order ID in the URL. This is useful for inspecting an order after a refresh. Neither current buyer page polls this route. The merchant dashboard reads audit endpoints instead.</p><pre>GET /api/orders/L1
+→ 200  {"order_id":"L1","razorpay_order_id":"order_R1","razorpay_payment_id":null,"product_id":"ele-001","amount_inr":1799,"status":"created"}</pre><h3>Inside get_order()</h3><p>get_order filters orders.id, takes the first match and constructs OrderOut. The payment ID may be null. An unknown local ID returns 404. The handler never calls the provider or updates the row.</p><p>If a browser closes and no webhook arrives, this can keep returning created. A refreshed read only reveals what the local store knows. The handler has no ownership check. A real customer view would authenticate the caller, verify order ownership and reconcile stale orders separately.</p><h3>Read the implementation</h3><details><summary>get_order() &nbsp; · &nbsp; orders.py line 133</summary><a href="../backend/app/routers/orders.py">backend/app/routers/orders.py</a><pre>def get_order(order_id: str, db: Session = Depends(get_db)):
+    order = db.query(Order).filter(Order.id == order_id).first()
+    if not order:
+        raise HTTPException(status_code=404, detail="order not found")
+    return OrderOut(
+        order_id=order.id,
+        razorpay_order_id=order.razorpay_order_id,
+        razorpay_payment_id=order.razorpay_payment_id,
+        product_id=order.product_id,
+        amount_inr=order.amount_inr,
+        status=order.status,
+    )</pre></details><h3>Try answering aloud</h3><details><summary>Why might entering order_R1 give 404?</summary><p>The URL is matched against the local primary key L1. The webhook is the code path that looks up razorpay_order_id.</p></details></section><section id="r6"><small>03 &nbsp; / &nbsp; ENDPOINT 7 OF 11</small><h2>POST /api/orders/{order_id}/verify</h2><h3>How does the browser report success?</h3><p>Both pages register a Checkout success handler. It posts the local ID in the path and body plus three provider fields. VerifyPaymentRequest requires all four body strings. The function selects the row by the path ID. The duplicate body order_id is required but never compared.</p><pre>POST /api/orders/L1/verify
+{"order_id":"L1","razorpay_order_id":"order_R1","razorpay_payment_id":"pay_P1","razorpay_signature":"&lt;signed value&gt;"}
+→ 200  OrderOut with status paid if verification succeeds</pre><h3>Inside verify_order()</h3><p>Missing local row gives 404. A provider order ID different from the stored one gives 400 before any status update. The backend invokes the SDK utility locally with the matching provider order ID, payment ID and signature. It does not fetch payment status. A bad signature calls _mark_failed first and returns 400. A good signature calls _mark_paid, refreshes the row and returns OrderOut.</p><p>The app labels a verified callback as captured in audit data. The signature check authenticates the supplied IDs. It does not independently query capture status. A safer design would record verified separately, confirm capture and amount/currency through trusted provider evidence, and avoid treating invalid input as proof of a decline.</p><h3>Read the implementation</h3><details><summary>verify_order() &nbsp; · &nbsp; orders.py line 87</summary><a href="../backend/app/routers/orders.py">backend/app/routers/orders.py</a><pre>def verify_order(order_id: str, req: VerifyPaymentRequest, db: Session = Depends(get_db)):
+    """Confirms payment from the Razorpay Checkout success callback via signature
+    verification, for immediate UI feedback. The webhook (source of truth) will
+    independently confirm the same order; _mark_paid is idempotent either way."""
+    order = db.query(Order).filter(Order.id == order_id).first()
+    if not order:
+        raise HTTPException(status_code=404, detail="order not found")
+    if order.razorpay_order_id != req.razorpay_order_id:
+        raise HTTPException(status_code=400, detail="order mismatch")
+
+    if not verify_payment_signature(
+        req.razorpay_order_id, req.razorpay_payment_id, req.razorpay_signature
+    ):
+        _mark_failed(db, order, source="client_verify")
+        raise HTTPException(status_code=400, detail="signature verification failed")
+
+    _mark_paid(db, order, req.razorpay_payment_id, source="client_verify")
+    db.refresh(order)
+    return OrderOut(
+        order_id=order.id,
+        razorpay_order_id=order.razorpay_order_id,
+        razorpay_payment_id=order.razorpay_payment_id,
+        product_id=order.product_id,
+        amount_inr=order.amount_inr,
+        status=order.status,
+    )</pre></details><details><summary>verify_payment_signature() &nbsp; · &nbsp; razorpay_client.py line 26</summary><a href="../backend/app/razorpay_client.py">backend/app/razorpay_client.py</a><pre>def verify_payment_signature(
+    razorpay_order_id: str, razorpay_payment_id: str, razorpay_signature: str
+) -&gt; bool:
+    try:
+        client.utility.verify_payment_signature(
+            {
+                "razorpay_order_id": razorpay_order_id,
+                "razorpay_payment_id": razorpay_payment_id,
+                "razorpay_signature": razorpay_signature,
+            }
+        )
+        return True
+    except razorpay.errors.SignatureVerificationError:
+        return False</pre></details><details><summary>_mark_paid() &nbsp; · &nbsp; orders.py line 17</summary><a href="../backend/app/routers/orders.py">backend/app/routers/orders.py</a><pre>def _mark_paid(db: Session, order: Order, payment_id: str | None, source: str) -&gt; None:
+    """Idempotent: the client-side verify callback and the Razorpay webhook can
+    both reach here for the same order. Only the first one decrements stock and
+    logs the result."""
+    if order.status == "paid":
+        return
+    order.status = "paid"
+    if payment_id:
+        order.razorpay_payment_id = payment_id
+    product = db.query(Product).filter(Product.id == order.product_id).first()
+    if product and product.stock &gt; 0:
+        product.stock -= 1
+    db.commit()
+    log_audit(db, order.session_id, "payment_result", {
+        "order_id": order.id, "status": "captured", "amount_inr": order.amount_inr, "source": source,
+    })</pre></details><details><summary>_mark_failed() &nbsp; · &nbsp; orders.py line 35</summary><a href="../backend/app/routers/orders.py">backend/app/routers/orders.py</a><pre>def _mark_failed(db: Session, order: Order, source: str) -&gt; dict | None:
+    """Idempotent, same as _mark_paid. Returns the failure_handled result (message
+    + alternative product, if any) the first time; None on a repeat call, since a
+    real decline can reach here both from the client and the webhook."""
+    if order.status in ("paid", "failed"):
+        return None
+    order.status = "failed"
+    db.commit()
+    log_audit(db, order.session_id, "payment_result", {
+        "order_id": order.id, "status": "failed", "amount_inr": order.amount_inr, "source": source,
+    })
+    return handle_payment_failure(db, order)</pre></details><h3>Try answering aloud</h3><details><summary>Why verify on the server if the browser already says success?</summary><p>The browser carries the result. The server knows the expected provider order and holds the secret. It can validate that the reported IDs belong together before changing its own data.</p></details></section><section id="r7"><small>03 &nbsp; / &nbsp; ENDPOINT 8 OF 11</small><h2>POST /api/orders/{order_id}/decline</h2><h3>What happens after Checkout reports failure?</h3><p>The payment.failed browser listener calls this route for quick feedback. Unlike the webhook it sends no signed payload. A dismissed modal is a different event. The direct page displays a dismissal message and the order can remain created.</p><pre>POST /api/orders/L1/decline    (no body)
+→ 200  {"message":"Payment didn't go through — want to try a different card or method?","alternative":null}</pre><h3>Inside decline_order()</h3><p>The handler loads the local order or returns 404. _mark_failed exits for paid or failed rows. Otherwise it commits failed, logs payment_result and runs handle_payment_failure. If stock is still available the response suggests a retry. If stock is now zero it searches for a different in-stock item in the same category within ±15% of the original current catalog price, cheapest first.</p><p>DeclineResponse includes a message and optional alternative with id, name, price_inr, stock and tags. For ₹1,799 the price window is ₹1,529.15 to ₹2,068.85. The seeded ₹1,599 speaker has zero stock, so it cannot qualify. A match could exceed the buyer’s budget. A prior webhook can leave the browser with only an already-resolved message. No replacement order or automatic retry is created.</p><h3>Read the implementation</h3><details><summary>decline_order() &nbsp; · &nbsp; orders.py line 116</summary><a href="../backend/app/routers/orders.py">backend/app/routers/orders.py</a><pre>def decline_order(order_id: str, db: Session = Depends(get_db)):
+    """Called from the frontend's Razorpay Checkout payment.failed handler — the
+    real-time signal that a decline just happened, so the failure-recovery
+    message (section 7) can be shown immediately instead of waiting on the
+    webhook round-trip. The webhook still independently confirms the same
+    order; _mark_failed's idempotency guard means only one of them logs it."""
+    order = db.query(Order).filter(Order.id == order_id).first()
+    if not order:
+        raise HTTPException(status_code=404, detail="order not found")
+
+    result = _mark_failed(db, order, source="client_decline")
+    if result is None:
+        result = {"message": "This order has already been resolved.", "alternative": None}
+    return DeclineResponse(**result)</pre></details><details><summary>_mark_failed() &nbsp; · &nbsp; orders.py line 35</summary><a href="../backend/app/routers/orders.py">backend/app/routers/orders.py</a><pre>def _mark_failed(db: Session, order: Order, source: str) -&gt; dict | None:
+    """Idempotent, same as _mark_paid. Returns the failure_handled result (message
+    + alternative product, if any) the first time; None on a repeat call, since a
+    real decline can reach here both from the client and the webhook."""
+    if order.status in ("paid", "failed"):
+        return None
+    order.status = "failed"
+    db.commit()
+    log_audit(db, order.session_id, "payment_result", {
+        "order_id": order.id, "status": "failed", "amount_inr": order.amount_inr, "source": source,
+    })
+    return handle_payment_failure(db, order)</pre></details><details><summary>handle_payment_failure() &nbsp; · &nbsp; failure_handling.py line 36</summary><a href="../backend/app/failure_handling.py">backend/app/failure_handling.py</a><pre>def handle_payment_failure(db: Session, order: Order) -&gt; dict:
+    product = db.query(Product).filter(Product.id == order.product_id).first()
+
+    if product and product.stock &lt;= 0:
+        alt = find_alternative(db, product.category, product.price_inr, exclude_product_id=product.id)
+        log_audit(db, order.session_id, "failure_handled", {
+            "order_id": order.id,
+            "cause": "out_of_stock",
+            "action": "suggested_alternative" if alt else "no_alternative_available",
+            "alternative_id": alt.id if alt else None,
+        })
+        if alt:
+            message = f"That item is out of stock — here's a similar option within your budget: {alt.name} (₹{alt.price_inr})."
+        else:
+            message = "That item is out of stock and no close alternative was found."
+        return {"message": message, "alternative": _product_summary(alt) if alt else None}
+
+    log_audit(db, order.session_id, "failure_handled", {
+        "order_id": order.id, "cause": "payment_declined", "action": "retry_prompt",
+    })
+    return {"message": "Payment didn't go through — want to try a different card or method?", "alternative": None}</pre></details><details><summary>find_alternative() &nbsp; · &nbsp; failure_handling.py line 15</summary><a href="../backend/app/failure_handling.py">backend/app/failure_handling.py</a><pre>def find_alternative(db: Session, category: str, price_inr: int, exclude_product_id: str, tolerance: float = 0.15) -&gt; Product | None:
+    low = price_inr * (1 - tolerance)
+    high = price_inr * (1 + tolerance)
+    return (
+        db.query(Product)
+        .filter(
+            Product.category == category,
+            Product.id != exclude_product_id,
+            Product.stock &gt; 0,
+            Product.price_inr &gt;= low,
+            Product.price_inr &lt;= high,
+        )
+        .order_by(Product.price_inr)
+        .first()
+    )</pre></details><h3>Try answering aloud</h3><details><summary>Does zero stock prove why payment failed?</summary><p>No. The handler observes inventory after a failure. That helps choose a useful response, but cannot establish the payment failure cause. An unsigned browser report should be treated as provisional.</p></details></section><section id="r8"><small>03 &nbsp; / &nbsp; ENDPOINT 9 OF 11</small><h2>POST /api/webhooks/razorpay</h2><h3>How does payment processing survive a closed tab?</h3><p>Razorpay calls the configured public endpoint independently of the browser. A local demo needs a reachable URL forwarding to FastAPI. The async handler awaits request.body(), checks the header and passes the original decoded body to the SDK with the webhook secret. Missing or invalid signatures give 400. Parsing and reformatting JSON first could change the signed content.</p><pre>POST /api/webhooks/razorpay
+X-Razorpay-Signature: &lt;signed value&gt;
+{"event":"payment.captured","payload":{"payment":{"entity":{"order_id":"order_R1","id":"pay_P1"}}}}
+→ 200  {"status":"ok"}  (illustrative payload, abbreviated)</pre><h3>Inside razorpay_webhook()</h3><p>After verification it parses JSON and opens SessionLocal with finally cleanup. payment.captured uses payment.entity.order_id and payment.entity.id. payment.failed uses the same order reference and calls _mark_failed. order.paid uses order.entity.id with an optional payment ID. Each lookup uses the stored razorpay_order_id. Processing and synchronous DB work happen inside this request.</p><p>Unknown event types and unmatched order IDs receive 200 without an update. This can lose an event if the order has not yet committed. Invalid JSON or missing nested fields have no custom recovery. For stronger delivery guarantees, store a unique provider event ID and payload durably before acknowledging, process it once and reconcile missing orders.</p><h3>Read the implementation</h3><details><summary>razorpay_webhook() &nbsp; · &nbsp; webhooks.py line 16</summary><a href="../backend/app/routers/webhooks.py">backend/app/routers/webhooks.py</a><pre>async def razorpay_webhook(request: Request, x_razorpay_signature: str = Header(None)):
+    raw_body = await request.body()
+    if not x_razorpay_signature:
+        raise HTTPException(status_code=400, detail="missing signature header")
+
+    try:
+        rzp_client.utility.verify_webhook_signature(
+            raw_body.decode("utf-8"), x_razorpay_signature, RAZORPAY_WEBHOOK_SECRET
+        )
+    except razorpay.errors.SignatureVerificationError:
+        raise HTTPException(status_code=400, detail="invalid webhook signature")
+
+    payload = json.loads(raw_body)
+    event = payload.get("event")
+
+    db = SessionLocal()
+    try:
+        if event == "payment.captured":
+            entity = payload["payload"]["payment"]["entity"]
+            order = db.query(Order).filter(Order.razorpay_order_id == entity["order_id"]).first()
+            if order:
+                _mark_paid(db, order, entity["id"], source="webhook")
+
+        elif event == "payment.failed":
+            entity = payload["payload"]["payment"]["entity"]
+            order = db.query(Order).filter(Order.razorpay_order_id == entity["order_id"]).first()
+            if order:
+                _mark_failed(db, order, source="webhook")
+
+        elif event == "order.paid":
+            order_entity = payload["payload"]["order"]["entity"]
+            payment_entity = payload["payload"].get("payment", {}).get("entity", {})
+            order = db.query(Order).filter(Order.razorpay_order_id == order_entity["id"]).first()
+            if order:
+                _mark_paid(db, order, payment_entity.get("id"), source="webhook")
+
+        # Events we didn't ask for still get a 200 so Razorpay doesn't keep retrying.
+        return {"status": "ok"}
+    finally:
+        db.close()</pre></details><details><summary>_mark_paid() &nbsp; · &nbsp; orders.py line 17</summary><a href="../backend/app/routers/orders.py">backend/app/routers/orders.py</a><pre>def _mark_paid(db: Session, order: Order, payment_id: str | None, source: str) -&gt; None:
+    """Idempotent: the client-side verify callback and the Razorpay webhook can
+    both reach here for the same order. Only the first one decrements stock and
+    logs the result."""
+    if order.status == "paid":
+        return
+    order.status = "paid"
+    if payment_id:
+        order.razorpay_payment_id = payment_id
+    product = db.query(Product).filter(Product.id == order.product_id).first()
+    if product and product.stock &gt; 0:
+        product.stock -= 1
+    db.commit()
+    log_audit(db, order.session_id, "payment_result", {
+        "order_id": order.id, "status": "captured", "amount_inr": order.amount_inr, "source": source,
+    })</pre></details><details><summary>_mark_failed() &nbsp; · &nbsp; orders.py line 35</summary><a href="../backend/app/routers/orders.py">backend/app/routers/orders.py</a><pre>def _mark_failed(db: Session, order: Order, source: str) -&gt; dict | None:
+    """Idempotent, same as _mark_paid. Returns the failure_handled result (message
+    + alternative product, if any) the first time; None on a repeat call, since a
+    real decline can reach here both from the client and the webhook."""
+    if order.status in ("paid", "failed"):
+        return None
+    order.status = "failed"
+    db.commit()
+    log_audit(db, order.session_id, "payment_result", {
+        "order_id": order.id, "status": "failed", "amount_inr": order.amount_inr, "source": source,
+    })
+    return handle_payment_failure(db, order)</pre></details><h3>Try answering aloud</h3><details><summary>If a webhook arrives first, will the browser always show the new state?</summary><p>No. The webhook updates SQLite. The dashboard polls audit events, but the buyer card changes through its own callback. It has no live subscription or order-status polling.</p></details></section><section id="r9"><small>03 &nbsp; / &nbsp; ENDPOINT 10 OF 11</small><h2>GET /api/audit/sessions</h2><h3>How does the dashboard build the sidebar?</h3><p>The Next.js page loads immediately and then every five seconds. fetchSessions uses the configured API base and cache no-store. The dashboard selects the newest available session if there is no active selection.</p><pre>GET /api/audit/sessions
+→ 200  [{"session_id":"S1","event_count":3,"last_event_at":"2030-01-01T10:00:00"}]</pre><h3>Inside list_sessions()</h3><p>SQLAlchemy groups audit_log by session_id. COUNT(id) counts all persisted rows. MAX(created_at) finds the latest activity. Descending time places active sessions first. An empty log gives []. No conversation-memory lookup occurs.</p><p>One search can produce search_catalog_requested, catalog_query and search_catalog_result. The default timeline hides two of these. Direct orders also produce sessions. A text-only interaction may produce no rows. The endpoint exposes session IDs without a merchant authorization check.</p><h3>Read the implementation</h3><details><summary>list_sessions() &nbsp; · &nbsp; audit.py line 14</summary><a href="../backend/app/routers/audit.py">backend/app/routers/audit.py</a><pre>def list_sessions(db: Session = Depends(get_db)):
+    """Distinct sessions with their event count and most recent activity, newest
+    first — lets the merchant dashboard list sessions without the operator having
+    to already know a session_id."""
+    rows = (
+        db.query(
+            AuditLog.session_id,
+            func.count(AuditLog.id).label("event_count"),
+            func.max(AuditLog.created_at).label("last_event_at"),
+        )
+        .group_by(AuditLog.session_id)
+        .order_by(func.max(AuditLog.created_at).desc())
+        .all()
+    )
+    return [
+        {"session_id": r.session_id, "event_count": r.event_count, "last_event_at": r.last_event_at}
+        for r in rows
+    ]</pre></details><details><summary>log_audit() &nbsp; · &nbsp; audit.py line 11</summary><a href="../backend/app/audit.py">backend/app/audit.py</a><pre>def log_audit(db: Session, session_id: str, event_type: str, detail: dict) -&gt; None:
+    db.add(AuditLog(session_id=session_id, event_type=event_type, detail=json.dumps(detail)))
+    db.commit()</pre></details><h3>Try answering aloud</h3><details><summary>Why might restarting FastAPI leave sessions in the dashboard?</summary><p>Audit rows survive in the database file. The Python conversation dictionary is lost. The sidebar is an aggregation of events, not a list of active model conversations.</p></details></section><section id="r10"><small>03 &nbsp; / &nbsp; ENDPOINT 11 OF 11</small><h2>GET /api/audit/{session_id}</h2><h3>How does raw data become a timeline?</h3><p>The page loads the selected session immediately and every two seconds. On a selection change it clears the timer and ignores late results from the previous request. Temporary poll failures leave the previous data visible.</p><pre>GET /api/audit/S1
+→ 200  {"session_id":"S1","events":[{"id":3,"event_type":"guardrail_check","detail":{"allowed":"needs_confirmation","amount_inr":1799,"product_id":"ele-001","reason":"…"},"created_at":"2030-01-01T10:00:00"}]}</pre><h3>Inside get_audit_trail()</h3><p>get_audit_trail filters by session_id, orders by created_at and decodes each detail string with json.loads. Unknown sessions return 200 and an empty events array. The fixed /sessions route is registered first so the word sessions is not consumed as a variable ID.</p><p>frontend/lib/auditLabels.ts maps event types to readable titles, colors and default visibility. The raw view exposes tool arguments and results. Equal timestamps have no explicit secondary order. Add an ID tie-breaker and a cursor for incremental reads. Restrict access and remove sensitive error data before exposing raw details.</p><h3>Read the implementation</h3><details><summary>get_audit_trail() &nbsp; · &nbsp; audit.py line 35</summary><a href="../backend/app/routers/audit.py">backend/app/routers/audit.py</a><pre>def get_audit_trail(session_id: str, db: Session = Depends(get_db)):
+    events = (
+        db.query(AuditLog)
+        .filter(AuditLog.session_id == session_id)
+        .order_by(AuditLog.created_at)
+        .all()
+    )
+    return {
+        "session_id": session_id,
+        "events": [
+            {
+                "id": e.id,
+                "event_type": e.event_type,
+                "detail": json.loads(e.detail),
+                "created_at": e.created_at,
+            }
+            for e in events
+        ],
+    }</pre></details><details><summary>log_audit() &nbsp; · &nbsp; audit.py line 11</summary><a href="../backend/app/audit.py">backend/app/audit.py</a><pre>def log_audit(db: Session, session_id: str, event_type: str, detail: dict) -&gt; None:
+    db.add(AuditLog(session_id=session_id, event_type=event_type, detail=json.dumps(detail)))
+    db.commit()</pre></details><h3>Try answering aloud</h3><details><summary>Can the dashboard replay every word the customer said?</summary><p>No. It reconstructs recorded actions. The separate in-memory chat history contains conversation text. Direct catalog reads and many non-tool interactions have no audit row.</p></details></section><section id="rules"><small>04 &nbsp; / &nbsp; INTERNAL FUNCTIONS</small><h2>Which decisions can the agent make?</h2>
+<p><b>search_catalog_impl</b> takes category, max_price_inr and a list of tags. REST uses max_price and comma-separated tags. The tool returns a products object with compact product summaries, including stock. It logs filters and count. The agent receives no return or shipping policies from this tool.</p>
+<p><b>check_guardrails_impl</b> delegates to check_guardrails. The first configuration row supplies the limits. A missing configuration raises an error. A missing product returns a logged rejection. The first matching branch wins.</p>
+<table><tr><th>Example</th><th>Actual decision and reason</th></tr>
+<tr><td>₹349 notebook</td><td>Blocked because Books &amp; Stationery is blocked, regardless of price.</td></tr>
+<tr><td>₹3,499 keyboard</td><td>Blocked because the proposed amount exceeds ₹2,000.</td></tr>
+<tr><td>₹1,799 earbuds</td><td>needs_confirmation. The daily sum is skipped. Exactly ₹2,000 also reaches this branch.</td></tr>
+<tr><td>₹999 power bank, ₹4,200 paid</td><td>Blocked. ₹5,199 exceeds ₹5,000. Exactly ₹1,000 also goes through the daily check. A total of exactly ₹5,000 passes.</td></tr>
+<tr><td>₹1,799 earbuds, ₹4,200 paid</td><td>Still needs_confirmation even though ₹5,999 exceeds the daily cap. The earlier elif returns first.</td></tr></table>
+<p>get_daily_spend adds paid orders for this session created since midnight UTC. A new session resets the scope. Pending orders do not count. The timestamp is order creation time. A purchase created yesterday and paid today can therefore be missed.</p>
+<p><b>create_order_impl</b> reads the database price. The policy tool compares the amount supplied by the model. No saved check connects these operations. The text in the tool declaration asks Gemini to check first. A prompt cannot force the Python function to reject an unapproved call.</p>
+<p class="tip"><b>A proposed improvement.</b> Put both creation paths behind a shared function that authenticates the buyer, derives price from the catalog and evaluates all hard rules first. If approval is needed, store a pending intent tied to buyer, product, amount and expiry. Consume approval once and recheck available stock and budget atomically. Keep merchant policy distinct from the customer’s own budget.</p>
+<h3>What else can call the catalog?</h3>
+<p>suggest_upsell starts a separate Gemini exchange with only search access. Python filters out the original product and zero-stock results. The final sentence comes from the model. The log records considered IDs and pitch. The suggestion adds latency to the chat response and never adds a second purchase by itself.</p>
+<p>The separate MCP process exposes search_catalog and get_quote over stdio. Its parameterized SQL reads backend/agentic_commerce.db and returns policy fields for search. Missing quotes return an error object. Its connection is a normal SQLite connection used for SELECT operations. File-level read-only access is not enforced. A configured alternative backend database could diverge from this file.</p>
+</section>
+<section id="state"><small>05 &nbsp; / &nbsp; FAILURE CASES</small><h2>When two payment signals disagree</h2>
+<table><tr><th>Current state</th><th>_mark_paid</th><th>_mark_failed</th></tr>
+<tr><td>created</td><td>Set paid. Save payment ID if present. Decrease positive stock by one.</td><td>Set failed. Log and run recovery.</td></tr>
+<tr><td>failed</td><td>Allow a later success and reduce stock if available.</td><td>Ignore repeat.</td></tr>
+<tr><td>paid</td><td>Return immediately, even if payment ID was previously missing.</td><td>Ignore late failure.</td></tr></table>
+<p><b>Sequential duplicates.</b> The second call observes paid and exits. If two workers both read created before either commits, the check is insufficient. Use a conditional update inside a transaction, inspect whether the row changed, update inventory only for the winning transition and deduplicate incoming events.</p>
+<p><b>Last unit.</b> Two different orders can see stock 1. If both pay, the second can be marked paid even at stock 0. Reserve inventory with expiry before payment or plan an explicit exception and refund process. The existing alternative finder runs on failure only.</p>
+<p><b>Missing audit entry.</b> An order commit can succeed before log_audit commits. A crash in between leaves the business change without its event. Write the local transition and audit row together. External API calls still need reconciliation.</p>
+<p><b>Access control.</b> No route implements customer login, merchant roles or order ownership. CORS controls which browser origins can read responses. A session UUID identifies a conversation. Neither establishes user identity. Protect audit reads, scope orders by authenticated buyer and treat decline reports as hints.</p>
+<p><b>Data model.</b> products.id and orders.id are string primary keys. orders.product_id is a logical reference with no declared foreign key. orders.session_id groups purchases with audit_log.session_id. guardrails holds policy values. There is no users, payments, approvals or sessions table. Multiple failed attempts are not modeled as separate payment records.</p></section><section id="stack"><small>06 &nbsp; / &nbsp; DESIGN DECISIONS</small><h2>What would you choose again?</h2><p>These are engineering trade-offs inferred from the implementation. They are not claims about personal motivations or benchmark results. Start with a requirement, explain the cost of today’s solution, then name the condition that would justify changing it.</p><h3>Python + FastAPI</h3><b>Alternative · TypeScript + NestJS, or Django REST Framework</b><p>Python keeps Gemini tools, validation and database code together. FastAPI derives request contracts from type hints. NestJS could share a language with the dashboard. Django is attractive if staff accounts and admin screens dominate. Either switch costs a rewrite of working routes.</p><h3>Uvicorn + ASGI</h3><b>Alternative · Hypercorn or a managed process supervisor with multiple workers</b><p>Uvicorn serves the FastAPI app. Another ASGI server preserves the application interface. More processes can handle more work, but each gets a different chat dictionary. Move history out of process first.</p><h3>Pydantic schemas</h3><b>Alternative · Manual checks or Marshmallow</b><p>ChatRequest and OrderOut make the expected fields visible alongside the route. Manual validation offers precise control but repeats checks. Keep schemas and add constraints for blank messages, positive amounts and identifier formats. Business approval still belongs in server logic.</p><h3>SQLAlchemy ORM</h3><b>Alternative · sqlite3 or SQLAlchemy Core</b><p>Mapping Product and Order to Python objects makes updates readable. The MCP process uses direct parameterized SQL for two simple reads. Core gives explicit SQL control for conditional updates without maintaining a second set of models.</p><h3>SQLite file</h3><b>Alternative · PostgreSQL</b><p>One file fits an 18-product demo and needs no database service. With concurrent checkout, use transactions and conditional inventory updates. PostgreSQL adds row locking and a shared server but requires operations and migrations. Changing DATABASE_URL alone leaves MCP on its old file.</p><h3>create_all + seed.py</h3><b>Alternative · Alembic migrations</b><p>Creating missing tables makes first setup short. It does not version changes to existing columns. Versioned migrations help multiple deployments upgrade consistently and review schema changes.</p><h3>Python dictionary</h3><b>Alternative · Redis or a database history table</b><p>The current list preserves model turns without serialization inside one process. Redis supports shared short-lived history with expiry. A database table is easier to retain for longer periods. Both require session ownership, expiration rules and turn ordering.</p><h3>Gemini + google-genai</h3><b>Alternative · A different tool-calling model or a rules-based workflow</b><p>The model interprets flexible shopping requests. Three named tools keep execution inspectable. A different provider needs schema adapters and comparison on the same prompts. A deterministic workflow is easier to constrain for confirmation and purchase transitions. Keep language understanding separate from authorization.</p><h3>Handwritten tool loop</h3><b>Alternative · Explicit state machine or LangGraph</b><p>The loop is short enough to follow for three tools. An explicit state such as awaiting_approval makes resumption and allowed transitions clearer. A workflow library adds persistence options and another abstraction. A small database-backed state machine may suffice.</p><h3>Tenacity retries</h3><b>Alternative · Manual retry loop or deferred job</b><p>The decorator centralizes attempt counts and waits. It currently retries broad exceptions. Narrow to transient errors, cap elapsed time and add jitter. A queue is more appropriate for work such as an optional upsell if response latency matters.</p><h3>Razorpay Orders + Checkout</h3><b>Alternative · Hosted payment links or another gateway adapter</b><p>The current SDK returns a provider order ID for an embedded Checkout flow. A hosted link can simplify browser integration while requiring link tracking and a return flow. A gateway swap affects IDs, units, signatures, event names and reconciliation.</p><h3>Callback + webhook</h3><b>Alternative · Callback plus provider status lookup and scheduled reconciliation</b><p>The callback gives immediate UI feedback. The webhook works independently of that tab. A status lookup can resolve uncertainty but adds latency and provider traffic. Use reconciliation for orders stuck in created.</p><h3>Synchronous event handling</h3><b>Alternative · Durable inbox and background worker</b><p>Direct processing is easy to inspect. A durable inbox can deduplicate and replay events if processing fails. A worker adds operational cost. An in-process background task alone does not guarantee recovery after a crash.</p><h3>Static HTML + fetch</h3><b>Alternative · React buyer interface</b><p>The two pages keep the checkout demonstration small. React components could share payment state and error handling as the buyer UI grows. Extract a shared Checkout helper first to reduce duplication.</p><h3>Next.js + React + TypeScript</h3><b>Alternative · Vite + React, or server-rendered templates</b><p>The client page uses hooks for selection, timers and expanding raw events. TypeScript describes API data but detail still uses any. A Vite SPA could support the same client-only polling. Templates suit a simpler read-only dashboard with fewer interactive states.</p><h3>Tailwind + PostCSS</h3><b>Alternative · CSS Modules</b><p>Utility classes and theme variables make event colors consistent. CSS Modules can shorten crowded JSX with named component styles. PostCSS handles the CSS build. ESLint checks source patterns, while npm and its lockfile manage JavaScript dependencies.</p><h3>Polling every 5 s and 2 s</h3><b>Alternative · Server-sent events or WebSockets</b><p>Polling uses ordinary GET routes. A selected dashboard makes about 42 periodic reads per minute before initial loads. SSE fits one-way event delivery. WebSockets support two-way interaction but add connection management. Incremental polling is a smaller first improvement.</p><h3>REST + separate MCP over stdio</h3><b>Alternative · REST only or an MCP adapter over the REST API</b><p>MCP provides discoverable tools to compatible clients. The separate environment avoids the Starlette conflict documented in the MCP README. Calling REST from MCP would reduce duplicated SQL and keep one data source at the cost of requiring a running backend.</p><h3>dotenv + environment variables</h3><b>Alternative · Managed secret store</b><p>Local environment settings keep keys out of the browser code. A managed store adds access controls and rotation overhead. Require a nonempty webhook secret at startup. Only the key ID belongs in Checkout.</p><h3>JSON text for tags and event detail</h3><b>Alternative · Normalized product_tags and typed event fields</b><p>Text is easy to serialize for a small demo. A join table can index tags. Frequently queried event fields deserve explicit columns. Raw event details can still preserve context.</p></section>
+<section id="practice"><small>07 &nbsp; / &nbsp; MOCK INTERVIEW</small><h2>Explain it without the diagram</h2><p>“TrustRail lets a customer search a merchant catalog through chat and initiate a Razorpay test order. FastAPI runs the Python tools requested by Gemini. A separate direct checkout lets me follow the same payment flow without the AI. Both paths read the price from SQLite and create a provider order. The buyer completes Checkout. The browser callback and signed webhooks reach the same order update functions. A Next.js dashboard polls the audit log. The biggest limitation is that order creation does not require a successful policy check. I would enforce that in one shared order service.”</p>
+<ol><li>Draw both order creation paths. Where do they first share a helper?</li><li>Explain why a ₹1,799 purchase can skip a daily cap check.</li><li>Describe three ways a paid order could have incomplete data.</li><li>Choose one scaling improvement and explain which exact query or operation it helps.</li></ol><p>Each route above has an expandable interview answer. Start with the route you find hardest to explain.</p></section></main></html>

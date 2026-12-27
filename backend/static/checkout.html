@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Phase 1 test — order &amp; payment</title>
+<title>TrustRail — Shop</title>
 <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 <style>
   :root {
@@ -73,16 +73,34 @@
   #status.ok { background: #f0fdf4; border: 1px solid #bbf7d0; color: var(--success); }
   #status.err { background: #fef2f2; border: 1px solid #fecaca; color: var(--danger); }
   #status.pending { background: #eff6ff; border: 1px solid #bfdbfe; color: var(--accent); }
+  #search { display:flex; align-items:center; flex-wrap:wrap; gap:10px; padding:14px;
+    border:1px solid var(--border); border-radius:12px; background:#fafafa; font-size:14px; }
+  #search button { margin:0; }
+  #search input:not([type=checkbox]) { min-width:0; font:inherit; border:1px solid #d4d4d8;
+    padding:10px; border-radius:8px; }
+  #search input[type=search] { flex:1 1 300px; }
+  #search input[type=number] { width:110px; }
+  #search-info { font-size:14px; color:#52525b; margin:14px 0; }
 </style>
 </head>
 <body>
   <div class="wrap">
-    <h1>Phase 1 test harness</h1>
-    <p class="sub">Order → Razorpay Checkout → signature verification. No agent involved.</p>
-    <div id="grid" class="grid"></div>
+    <h1>Shop the catalog</h1>
+    <p class="sub">Buy one item now or build a cart for a single payment.</p>
+    <form id="search" role="search">
+      <input type="search" name="q" aria-label="Search products" placeholder="Try “charge my phone while travelling”" maxlength="300">
+      <input type="number" name="max_price" min="0" max="2147483647" aria-label="Maximum price in rupees" placeholder="Max ₹">
+      <label><input type="checkbox" name="in_stock" value="true"> In stock</label>
+      <button>Search</button>
+      <button type="reset" style="background:#e4e4e7;color:#27272a">Reset</button>
+    </form>
+    <div id="search-info" role="status"></div>
     <div id="status"></div>
+    <div id="grid" class="grid"></div>
   </div>
 
+<script src="/test/account.js"></script>
+<script src="/test/purchase.js"></script>
 <script>
 const API = window.location.origin;
 const statusEl = document.getElementById("status");
@@ -92,70 +110,100 @@ function setStatus(kind, text) {
   statusEl.textContent = text;
 }
 
+const searchForm = document.getElementById("search");
+let applied = "";
+let generation = 0;
+searchForm.onsubmit = event => {
+  event.preventDefault();
+  const params = new URLSearchParams(new FormData(searchForm));
+  if (!params.get("max_price")) params.delete("max_price");
+  applied = params.toString();
+  loadCatalog();
+};
+searchForm.onreset = () => { applied = ""; loadCatalog(); };
+
 async function loadCatalog() {
-  const res = await fetch(`${API}/api/catalog`);
-  const products = await res.json();
+  const current = ++generation;
+  const info = document.getElementById("search-info");
   const grid = document.getElementById("grid");
+  info.textContent = "Searching…";
+  let products, mode;
+  try {
+    const res = await fetch(`${API}/api/catalog?${applied}`);
+    if (!res.ok) throw new Error();
+    mode = res.headers.get("X-Search-Mode");
+    products = await res.json();
+  } catch {
+    if (current === generation) {
+      grid.replaceChildren();
+      info.textContent = "Search unavailable. Please try again.";
+    }
+    return;
+  }
+  if (current !== generation) return;
+  info.textContent = products.length ? products.length + (products.length === 1 ? " product" : " products") :
+    "No matches. Try different words or reset the filters.";
+  if (mode === "keyword") info.textContent += " · Keyword search only";
+  if (mode === "pgvector" || mode === "local") info.textContent += " · Best matches first";
   grid.innerHTML = "";
   for (const p of products) {
     const card = document.createElement("div");
     card.className = "card";
     const outOfStock = p.stock <= 0;
     card.innerHTML = `
-      <h3>${p.name}</h3>
-      <div class="cat">${p.category}</div>
+      <h3></h3>
+      <div class="cat"></div>
       <div class="price">₹${p.price_inr}</div>
       <div class="stock ${outOfStock ? "out" : ""}">${outOfStock ? "Out of stock" : p.stock + " in stock"}</div>
-      <button ${outOfStock ? "disabled" : ""} data-id="${p.id}">Buy</button>
+      <button ${outOfStock ? "disabled" : ""}>Buy</button>
+      <button ${outOfStock ? "disabled" : ""} style="background:#eff6ff;color:#1d4ed8;margin-top:6px">Add to cart</button>
     `;
+    card.querySelector("h3").textContent = p.name;
+    card.querySelector(".cat").textContent = p.category;
+    card.querySelector("button").dataset.id = p.id;
     card.querySelector("button").addEventListener("click", () => buy(p.id));
+    card.querySelectorAll("button")[1].onclick = async () => (await import("/test/cart.js")).showCart(p.id);
     grid.appendChild(card);
   }
 }
 
 async function buy(productId) {
   setStatus("pending", "Creating order...");
-  const createRes = await fetch(`${API}/api/orders`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ product_id: productId }),
-  });
-  if (!createRes.ok) {
-    const err = await createRes.json();
-    setStatus("err", `Order creation failed: ${err.detail}`);
-    return;
+  const buttons = [...document.querySelectorAll("#grid button:enabled")];
+  buttons.forEach(button => button.disabled = true);
+  try {
+    const order = await sendPurchase("/api/orders", {product_id: productId});
+    if (order.approval_id) {
+      setStatus("pending", "Waiting for approval…");
+      reviewPurchase(order, openCheckout, message => setStatus("err", message));
+    } else {
+      openCheckout(order);
+    }
+  } catch (error) {
+    setStatus("err", error.message);
+  } finally {
+    buttons.forEach(button => button.disabled = false);
   }
-  const order = await createRes.json();
+}
 
+function openCheckout(order) {
+  setStatus("pending", "Stock reserved until " + new Date(order.reserved_until).toLocaleTimeString() + ". Complete payment in Checkout.");
+  loadCatalog();
   const rzp = new Razorpay({
     key: order.razorpay_key_id,
     currency: order.currency,
     order_id: order.razorpay_order_id,
     name: "Agentic Commerce — Test",
-    description: "Phase 1 test purchase",
+    description: order.product_name,
     handler: async function (response) {
-      setStatus("pending", "Verifying payment...");
-      const verifyRes = await fetch(`${API}/api/orders/${order.order_id}/verify`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          order_id: order.order_id,
-          razorpay_order_id: response.razorpay_order_id,
-          razorpay_payment_id: response.razorpay_payment_id,
-          razorpay_signature: response.razorpay_signature,
-        }),
-      });
-      const result = await verifyRes.json();
-      if (verifyRes.ok) {
-        setStatus("ok", `Paid. order_id=${result.order_id} status=${result.status}`);
+      if (await confirmCapture(order, response, (message, kind = "pending") => setStatus(kind, message))) {
+        setStatus("ok", "Paid. Order " + order.order_id);
         loadCatalog();
-      } else {
-        setStatus("err", `Verification failed: ${JSON.stringify(result)}`);
       }
     },
     modal: {
       ondismiss: function () {
-        setStatus("err", "Checkout closed before completing payment.");
+        setStatus("err", "Checkout closed. Use View cart to resume while stock is held.");
       },
     },
     theme: { color: "#2563eb" },
@@ -165,7 +213,7 @@ async function buy(productId) {
     setStatus("pending", "Payment declined — checking recovery options...");
     const declineRes = await fetch(`${API}/api/orders/${order.order_id}/decline`, { method: "POST" });
     const result = await declineRes.json();
-    setStatus("err", result.message + (result.alternative ? ` (${result.alternative.name}, ₹${result.alternative.price_inr})` : ""));
+    setStatus("err", result.message);
     loadCatalog();
   });
 

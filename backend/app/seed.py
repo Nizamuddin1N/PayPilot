@@ -33,10 +33,8 @@ PRODUCTS = [
 ]
 
 
-# Demo guardrail config, using the exact example numbers from plan section 5
-# ("seed with a visible cap, e.g. ₹2000 hard cap, ₹1000 confirmation threshold").
-# Blocked category and max daily spend are my own judgment call for a demo-able
-# rule-based block — change freely, they're just config.
+# Legacy transaction and daily columns remain for schema compatibility.
+# confirm_above_inr supplies the default AI approval threshold.
 GUARDRAIL_CONFIG = dict(
     max_txn_inr=2000,
     confirm_above_inr=1000,
