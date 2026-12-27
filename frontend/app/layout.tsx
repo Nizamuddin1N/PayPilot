@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "TrustRail · Merchant dashboard",
+  title: "PayPilot · Merchant dashboard",
   description: "Live sales, inventory, and agent activity",
 };
 

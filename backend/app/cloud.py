@@ -2,7 +2,7 @@
 import os
 import time
 
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -77,8 +77,8 @@ else:
         return response
 
     @app.get("/", include_in_schema=False)
-    def store():
-        return RedirectResponse("/test/checkout.html")
+    def home():
+        return FileResponse("static/home.html", headers={"Cache-Control": "no-cache"})
 
     @app.get("/merchant", include_in_schema=False)
     def merchant():

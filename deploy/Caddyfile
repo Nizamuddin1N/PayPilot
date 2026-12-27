@@ -4,6 +4,14 @@
 }
 
 :8080 {
+    handle / {
+        rewrite * /test/home.html
+        reverse_proxy api:8000
+    }
+    handle /merchant {
+        rewrite * /
+        reverse_proxy web:3000
+    }
     @backend path /api/* /test/* /health /ready /docs /docs/* /openapi.json /redoc
     handle @backend {
         reverse_proxy api:8000 {

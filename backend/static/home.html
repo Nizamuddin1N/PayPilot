@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PayPilot · AI shopping with spending controls</title>
+<meta name="description" content="Explore PayPilot, an AI shopping demo with buyer spending limits, Razorpay test checkout and real-time merchant analytics.">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#faf9f5;color:#172440;font:16px/1.5 system-ui,sans-serif}
+.wrap{width:min(1110px,90%);margin:auto}
+header,footer,.logo,.action,.label{display:flex;align-items:center;justify-content:space-between}
+header{height:88px;border-bottom:1px solid #dddeda}
+.logo{gap:9px;font-size:25px;letter-spacing:-1px;font-weight:800}
+a{color:inherit;text-decoration:none}
+a:focus-visible{outline:3px solid #345fee;outline-offset:5px}
+.source{font-size:14px;font-weight:600;border:1px solid #ccd0d4;border-radius:30px;padding:8px 16px;background:white}
+.source:hover{border-color:#172440}
+.intro{text-align:center;margin:clamp(40px,7vh,84px) auto 42px}
+h1{font-size:clamp(38px,5.45vw,72px);line-height:1.07;letter-spacing:-.06em;margin:0 0 19px;font-weight:750;text-wrap:balance}
+em{font-family:Georgia,serif;font-weight:normal;color:#324fcb;letter-spacing:-.05em;margin-left:.06em}
+p{margin:0;color:#505e73}
+.intro p{max-width:610px;margin:auto;font-size:clamp(16px,1.45vw,19px);text-wrap:balance}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+.card{background:white;border:1px solid #dedfdc;border-radius:22px;overflow:hidden;display:flex;flex-direction:column;transition:transform .2s,box-shadow .2s}
+.card:hover{transform:translateY(-4px);box-shadow:0 12px 28px #18203b10}
+figure{margin:0;position:relative;background:var(--wash);display:grid;place-items:center}
+figure svg{width:100%;height:180px;stroke:#162748;stroke-width:3;stroke-linejoin:round;stroke-linecap:round;fill:none}
+.copy{padding:24px;display:flex;flex-direction:column;flex:1}
+.label{font-size:11px;text-transform:uppercase;letter-spacing:.13em;font-weight:750;color:#54647a}
+h2{font-size:clamp(21px,2vw,26px);line-height:1.2;letter-spacing:-.045em;margin:8px 0 10px}
+.copy p{font-size:15px;margin-bottom:26px}
+.action{margin-top:auto;font-weight:650;font-size:15px}
+.arrow{border-radius:50%;font-weight:400;font-size:21px;background:var(--wash);width:36px;height:36px;display:grid;place-items:center}
+.card:hover .arrow{background:#172440;color:white}
+footer{margin:33px 0;padding:20px 0;border-top:1px solid #dddeda;color:#536278;font-size:14px;gap:15px;flex-wrap:wrap}
+footer a{text-decoration:underline;text-underline-offset:4px}
+@media(max-width:830px){nav{grid-template-columns:1fr}.wrap{max-width:540px}header{height:72px}.intro{margin:36px auto 30px}figure svg{height:146px}.copy{padding:20px}.copy p{margin-bottom:16px}.source{font-size:13px}.logo{font-size:22px}}
+@media(prefers-reduced-motion:reduce){.card{transition:none}.card:hover{transform:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<div class="logo"><svg aria-hidden="true" width="37" height="37" viewBox="0 0 40 40"><rect width="40" height="40" rx="12" fill="#324fcb"/><path d="M6 19 34 7 24 34 18 23Z" fill="white"/><path d="M18 23 34 7 14 21Z" fill="#91e5ce"/></svg>PayPilot</div>
+<a class="source" href="https://github.com/Nizamuddin1N/PayPilot">View on GitHub ↗</a>
+</header>
+<main>
+<div class="intro">
+<h1>Shop with AI. <em>Stay in control.</em></h1>
+<p>Set a budget, find a product and approve purchases before checkout. See how each decision looks from both sides of the store.</p>
+</div>
+<nav aria-label="Explore the demo">
+<a class="card" href="/test/checkout.html" style="--wash:#d8f3e7">
+<figure aria-hidden="true"><svg viewBox="0 0 340 180">
+<ellipse cx="173" cy="152" rx="86" ry="8" fill="#aadfc9" stroke="none"/>
+<g transform="rotate(-8 163 100)"><path fill="#48c9a2" d="m110 55 97 0 19 94H100Z"/><path fill="#fffdf7" d="M110 55h79l12 94H100Z"/><path d="M131 73V47a19 19 0 0 1 38 0v26"/><path fill="#3154d9" d="m150 91 7 12 14 2-10 10 2 14-13-7-13 7 3-14-11-10 15-2Z"/></g>
+<g transform="rotate(18 223 83)"><path fill="#ffbf61" d="m202 61 35 0 14 16-14 17h-35Z"/><circle cx="236" cy="77" r="3" fill="#162748"/></g>
+<path d="M82 70h14m-7-7v14m139-47v13m-7-7h14"/></svg></figure>
+<div class="copy"><span class="label">Buyer</span><h2>Shopping store</h2><p>Search the catalog, build a cart and try a Razorpay test checkout.</p><span class="action">Open store <span class="arrow">→</span></span></div></a>
+<a class="card" href="/test/agent-chat.html" style="--wash:#e1e5ff">
+<figure aria-hidden="true"><svg viewBox="0 0 340 180">
+<ellipse cx="172" cy="152" rx="85" ry="8" fill="#bdc8fa" stroke="none"/>
+<path d="M114 36h92q23 0 23 23v39q0 21-23 21h-55l-33 22v-22h-4q-23 0-23-21V59q0-23 23-23Z" fill="#4264e6"/>
+<path d="M137 66v12m29-12v12m-26 13q12 10 24 0" stroke="#fff" stroke-width="6"/>
+<path d="M193 91h46q15 0 15 15v15q0 14-15 14v15l-23-15h-23q-15 0-15-14v-15q0-15 15-15Z" fill="#fffdf7"/>
+<path d="M201 113h1m14 0h1m14 0h1" stroke-width="7"/>
+<path fill="#ffcc69" d="M228 19q3 23 23 25-20 4-23 25-4-21-23-25 19-2 23-25Z"/><path d="M69 84h13m-6-7v14m177-22h12m-6-6v12"/></svg></figure>
+<div class="copy"><span class="label">Buyer</span><h2>AI shopping assistant</h2><p>Try asking “Find a power bank under ₹1,000” and set your spending limits.</p><span class="action">Start a chat <span class="arrow">→</span></span></div></a>
+<a class="card" href="/merchant" style="--wash:#ffe9cf">
+<figure aria-hidden="true"><svg viewBox="0 0 340 180">
+<ellipse cx="172" cy="152" rx="91" ry="8" fill="#f8d2aa" stroke="none"/>
+<rect x="89" y="36" width="161" height="109" rx="13" fill="#fffdf7"/><path d="M90 60h159"/><path d="M104 49h1m10 0h1m10 0h1" stroke-width="5"/>
+<path fill="#83dbc0" d="M112 128v-21h19v21zm35 0V94h19v34zm35 0V82h19v46z"/>
+<path d="m111 94 34-16 15 2 29-13" stroke="#345fee"/>
+<circle cx="234" cy="118" r="31" fill="#ffbc59"/><path d="M225 105h18m-18 6h18m-18-6h5a7 7 0 0 1 0 14h-5l14 13"/>
+<path d="M74 94H61m7-7v14m199-48h14m-7-7v14"/></svg></figure>
+<div class="copy"><span class="label">Staff access</span><h2>Merchant dashboard</h2><p>Monitor sales, review blocked purchases and follow the live audit trail.</p><span class="action">Merchant sign in <span class="arrow">→</span></span></div></a>
+</nav>
+</main>
+<footer><span>Razorpay test mode · No real payments</span><a href="/docs">API documentation ↗</a></footer>
+</div>
+</body></html>

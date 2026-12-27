@@ -83,7 +83,8 @@ export default function DashboardPage() {
       catch (e) { setError(e instanceof Error ? e.message : "Sign-in failed."); }
       finally { setPending(false); }
     }}>
-      <h1 className="text-xl font-semibold">TrustRail · Merchant sign in</h1>
+      <a href={API_BASE ? API_BASE + "/test/home.html" : "/"} className="block text-sm underline">← PayPilot home</a>
+      <h1 className="text-xl font-semibold">Merchant sign in</h1>
       <label className="block">Email<input className="mt-1 w-full rounded border p-2" type="email" name="email" autoComplete="email" required /></label>
       <label className="block">Password<input className="mt-1 w-full rounded border p-2" type="password" name="password" autoComplete="current-password" required /></label>
       {error && <p role="alert" className="text-danger">{error}</p>}
@@ -124,9 +125,9 @@ function Dashboard({email, signOut}: {email: string; signOut: () => void}) {
   }, [signOut]);
   return <div className="merchant">
     <header className="mast"><div className="frame">
-      <div className="brand"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
+      <a href={API_BASE ? API_BASE + "/test/home.html" : "/"} aria-label="PayPilot home" className="brand"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
         <path fill="#89e2ce" d="M2 5h28l-3 6H0zm5 9h16l-3 6H4zm5 9h6l-3 6H9z"/>
-      </svg>TrustRail</div>
+      </svg>PayPilot</a>
       <nav>{["Overview","Audit trail"].map(m=><button key={m} aria-pressed={mode===m} onClick={()=>setMode(m)}>{m}</button>)}</nav>
       <span className={connection==="Live"?"signal online":"signal"} role="status">{connection}</span>
       <span className="mail">{email}</span>

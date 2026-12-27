@@ -2,7 +2,8 @@
 (async function account() {
   const panel = document.createElement("dialog");
   panel.style.cssText = "width:min(340px,80vw);border:1px solid #ddd;border-radius:16px;color:#172033;padding:24px";
-  panel.innerHTML = `<strong>TrustRail · Buyer account</strong>
+  panel.innerHTML = `<a href="/" style="display:block;color:#244bb5;margin-bottom:18px;font-size:14px">← PayPilot home</a>
+    <strong>PayPilot · Buyer account</strong>
     <form style="display:grid;gap:12px;margin-top:18px">
       <label>Email<input name="email" type="email" required autocomplete="email"></label>
       <label>Password<input name="password" type="password" required minlength="12" maxlength="128" autocomplete="current-password" placeholder="12–128 characters"></label>
@@ -64,7 +65,11 @@
     cart.textContent = "View cart";
     cart.onclick = async () => (await import("/test/cart.js")).showCart();
     bar.append(cart, limits, logout);
-    document.querySelector("h1").before(bar);
+    const nav = document.createElement("nav");
+    nav.style.cssText = "display:flex;gap:20px;align-items:center;font-size:14px;margin-bottom:20px";
+    const chat = location.pathname.endsWith("agent-chat.html");
+    nav.innerHTML = `<a href="/">← PayPilot home</a><a href="${chat ? '/test/checkout.html' : '/test/agent-chat.html'}">${chat ? 'Shop the catalog' : 'AI shopping assistant'} →</a>`;
+    document.querySelector("h1").before(nav, bar);
     import("/test/ai-control.js").then(module => module.mount(bar)).catch(() => {
       bar.append("AI controls unavailable. Use Spending limits to disable AI purchases.");
     });

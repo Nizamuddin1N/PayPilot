@@ -15,7 +15,8 @@ service sleeps when idle. [Free Postgres expires after 30 days](https://render.c
 Use test data only. Export it before expiry or move DATABASE_URL to another
 PostgreSQL provider with pgvector. The local Docker database stays separate.
 
-Open `/` for the shop, `/test/agent-chat.html` for chat and `/merchant` for
+Open [PayPilot](https://paypilot-6nfi.onrender.com/) for the demo home page,
+`/test/checkout.html` for the shop, `/test/agent-chat.html` for chat and `/merchant` for
 the dashboard. Register a new buyer in the shop. The first deployment creates
 a merchant with MERCHANT_EMAIL and the generated MERCHANT_PASSWORD from the
 web service's Environment settings. Keep the initial password private.
@@ -34,7 +35,7 @@ with Python 3.12, run `python deploy.py up`. The first build downloads images,
 packages and the pinned MiniLM model if absent. The app uses a new PostgreSQL
 volume. Existing development accounts and orders stay in the development database.
 
-Open the [merchant dashboard](http://127.0.0.1:18080/),
+Open the [merchant dashboard](http://127.0.0.1:18080/merchant),
 [buyer checkout](http://127.0.0.1:18080/test/checkout.html),
 [agent chat](http://127.0.0.1:18080/test/agent-chat.html) or
 [API docs](http://127.0.0.1:18080/docs). Create your first merchant using
