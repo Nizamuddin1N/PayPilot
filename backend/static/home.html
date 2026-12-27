@@ -6,78 +6,161 @@
 <title>PayPilot · AI shopping with spending controls</title>
 <meta name="description" content="Explore PayPilot, an AI shopping demo with buyer spending limits, Razorpay test checkout and real-time merchant analytics.">
 <style>
+@font-face{font-family:Geist;src:url(/test/pilot/geist.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:Mono;src:url(/test/pilot/mono.woff2) format("woff2");font-display:swap}
 *{box-sizing:border-box}
-body{margin:0;background:#faf9f5;color:#172440;font:16px/1.5 system-ui,sans-serif}
-.wrap{width:min(1110px,90%);margin:auto}
-header,footer,.logo,.action,.label{display:flex;align-items:center;justify-content:space-between}
-header{height:88px;border-bottom:1px solid #dddeda}
-.logo{gap:9px;font-size:25px;letter-spacing:-1px;font-weight:800}
+:root{color-scheme:dark;--accent:#ff733d;--rule:#ffffff20}
+body{margin:0;background:#101113;color:#f8f8f6;font:16px/1.5 Geist,Arial,sans-serif}
+.shell{width:min(89%,clamp(1140px,82vw,1440px));margin:auto}
 a{color:inherit;text-decoration:none}
-a:focus-visible{outline:3px solid #345fee;outline-offset:5px}
-.source{font-size:14px;font-weight:600;border:1px solid #ccd0d4;border-radius:30px;padding:8px 16px;background:white}
-.source:hover{border-color:#172440}
-.intro{text-align:center;margin:clamp(40px,7vh,84px) auto 42px}
-h1{font-size:clamp(38px,5.45vw,72px);line-height:1.07;letter-spacing:-.06em;margin:0 0 19px;font-weight:750;text-wrap:balance}
-em{font-family:Georgia,serif;font-weight:normal;color:#324fcb;letter-spacing:-.05em;margin-left:.06em}
-p{margin:0;color:#505e73}
-.intro p{max-width:610px;margin:auto;font-size:clamp(16px,1.45vw,19px);text-wrap:balance}
-nav{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
-.card{background:white;border:1px solid #dedfdc;border-radius:22px;overflow:hidden;display:flex;flex-direction:column;transition:transform .2s,box-shadow .2s}
-.card:hover{transform:translateY(-4px);box-shadow:0 12px 28px #18203b10}
-figure{margin:0;position:relative;background:var(--wash);display:grid;place-items:center}
-figure svg{width:100%;height:180px;stroke:#162748;stroke-width:3;stroke-linejoin:round;stroke-linecap:round;fill:none}
-.copy{padding:24px;display:flex;flex-direction:column;flex:1}
-.label{font-size:11px;text-transform:uppercase;letter-spacing:.13em;font-weight:750;color:#54647a}
-h2{font-size:clamp(21px,2vw,26px);line-height:1.2;letter-spacing:-.045em;margin:8px 0 10px}
-.copy p{font-size:15px;margin-bottom:26px}
-.action{margin-top:auto;font-weight:650;font-size:15px}
-.arrow{border-radius:50%;font-weight:400;font-size:21px;background:var(--wash);width:36px;height:36px;display:grid;place-items:center}
-.card:hover .arrow{background:#172440;color:white}
-footer{margin:33px 0;padding:20px 0;border-top:1px solid #dddeda;color:#536278;font-size:14px;gap:15px;flex-wrap:wrap}
-footer a{text-decoration:underline;text-underline-offset:4px}
-@media(max-width:830px){nav{grid-template-columns:1fr}.wrap{max-width:540px}header{height:72px}.intro{margin:36px auto 30px}figure svg{height:146px}.copy{padding:20px}.copy p{margin-bottom:16px}.source{font-size:13px}.logo{font-size:22px}}
-@media(prefers-reduced-motion:reduce){.card{transition:none}.card:hover{transform:none}}
+a:focus-visible{outline:3px solid var(--accent);outline-offset:5px}
+header,footer,.wordmark,.links,.links a,.go,footer>*{display:flex;align-items:center;gap:9px}
+header,footer,.go{justify-content:space-between}
+header{height:clamp(72px,9vh,92px);border-bottom:1px solid var(--rule)}
+.wordmark{font-size:26px;letter-spacing:-.055em;font-weight:670}
+.wordmark svg,.go svg,footer span svg,h1 span{color:var(--accent)}
+.links{gap:30px;font-size:14px;font-weight:500}
+.staff{padding:9px 16px;border:1px solid #ffffff40;border-radius:10px}
+.out{width:16px;height:16px}
+.links a:hover,footer a:hover,.module:hover .go{color:var(--accent)}
+.hero{display:grid;grid-template-columns:52% 48%;align-items:center;padding:clamp(38px,5.6vh,70px) 0}
+h1,h2,p{margin:0}
+h1{font-size:clamp(46px,5.85vw,100px);letter-spacing:-.065em;line-height:1.025;font-weight:590}
+p{color:#b5b6bc}
+.intro p{font-size:clamp(17px,1.3vw,22px);max-width:24em;margin-top:21px;letter-spacing:-.012em}
+.sky{position:relative;aspect-ratio:610/340;margin:-10% 0;pointer-events:none}
+.sky:before,.sky:after{content:"";position:absolute;inset:0}
+.sky:before{background:radial-gradient(ellipse closest-side at 60% 55%,#ff591525,transparent)}
+.sky:after{background-image:linear-gradient(#fff1 1px,transparent 1px),linear-gradient(90deg,#fff1 1px,transparent 1px);background-size:9% 16%;mask-image:radial-gradient(ellipse,#0009,transparent 73%)}
+.sky svg{position:absolute;width:100%;top:0;left:0}
+.sky img{position:absolute;width:68%;right:5%;top:19%;z-index:1;transform:translate(var(--x,0),var(--y,0)) rotate(-7deg);filter:drop-shadow(0 25px 20px #0006)}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:clamp(14px,1.55vw,28px)}
+.module{display:flex;flex-direction:column;padding:0 clamp(18px,2vw,34px);background:radial-gradient(ellipse at 50% 0%,#333438,transparent 67%),#1b1c1f;border:1px solid #ffffff24;border-radius:20px;box-shadow:inset 0 1px #ffffff09,0 10px 28px #0002}
+.scene{display:grid;place-items:center;position:relative;height:clamp(138px,19vh,215px);margin:10px 0 6px}
+.scene:before{content:"";position:absolute;bottom:1%;width:62%;height:15%;background:radial-gradient(ellipse,#000b,transparent 69%);filter:blur(5px)}
+.scene img{position:absolute;height:78%;max-width:100%;object-fit:contain}
+h2{font-weight:570;font-size:clamp(21px,1.87vw,32px);letter-spacing:-.045em;line-height:1.18}
+.module p{margin:10px 0 22px;font-size:clamp(15px,1.09vw,18px)}
+.go{border-top:1px solid var(--rule);margin-top:auto;padding:18px 0;font-size:15px;font-weight:550}
+.go svg{width:21px;height:21px}
+footer{color:#adb0b7;font:13px/1.5 Mono,monospace;padding:30px 0}
+@media(prefers-reduced-motion:no-preference) and (hover:hover){
+  .sky img{transition:transform .55s ease-out;animation:float 6s ease-in-out infinite}
+  @keyframes float{50%{translate:0 -9px}}
+  .module,.scene img,.go svg{transition:transform .35s ease,border-color .3s}
+  .module:hover{transform:translateY(-4px);border-color:#ff733d99}
+  .module:hover img{transform:perspective(550px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg)) translateY(-5px) scale(1.06)}
+  .module:hover .out{transform:translate(2px,-2px)}
+}
+@media(max-width:1040px){
+  .shell{width:93%}
+  .module{padding:0 15px}
+  .module p,.go{font-size:14px}
+  .scene{height:135px}
+  .intro p{max-width:95%}
+}
+@media(max-width:800px){
+  .shell{width:90%}
+  header{height:68px}
+  .wordmark{font-size:22px;gap:6px}
+  .wordmark svg{width:29px}
+  .links{gap:15px;font-size:13px}
+  .staff{padding:7px 10px}
+  .github span{display:none}
+  nav{grid-template-columns:1fr}
+  .module{display:grid;grid-template-columns:31% 1fr;column-gap:5%;padding:20px 5% 20px 2%;background:radial-gradient(ellipse at 8% 20%,#333438,transparent 65%),#1b1c1f}
+  .scene{grid-row:1/4;margin:0;height:100%;min-height:98px}
+  .scene img{max-height:110px}
+  .module p{margin:6px 0 12px}
+  .go{padding:0;border:0;justify-content:start}
+  .go svg{width:16px;height:16px}
+  footer{font-size:11px;flex-wrap:wrap}
+}
+@media(max-width:650px){
+  .hero{display:flex;flex-direction:column-reverse;text-align:center;padding:8px 0 28px}
+  .sky{width:min(74%,300px);margin:0}
+  h1{font-size:clamp(39px,11.7vw,60px)}
+  .intro p{font-size:16px;margin:14px auto 0;max-width:23em}
+  footer{flex-direction:column;gap:16px}
+}
+@media(max-width:410px){
+  h2{font-size:18px}
+  .module p{font-size:13px}
+  .module{grid-template-columns:28% 1fr;column-gap:4%;padding:16px 3%}
+  .staff .out{display:none}
+}
 </style>
 </head>
 <body>
-<div class="wrap">
+<div class="shell">
 <header>
-<div class="logo"><svg aria-hidden="true" width="37" height="37" viewBox="0 0 40 40"><rect width="40" height="40" rx="12" fill="#324fcb"/><path d="M6 19 34 7 24 34 18 23Z" fill="white"/><path d="M18 23 34 7 14 21Z" fill="#91e5ce"/></svg>PayPilot</div>
-<a class="source" href="https://github.com/Nizamuddin1N/PayPilot">View on GitHub ↗</a>
+  <div class="wordmark"><svg width="36" height="36" viewBox="0 0 40 40" fill="currentColor" aria-hidden="true"><path d="M1 17 39 3 13 23zM15 25 39 3 25 38z"/><path opacity=".6" d="M14 27v8l4-4z"/></svg>PayPilot</div>
+  <div class="links">
+    <a class="github" href="https://github.com/Nizamuddin1N/PayPilot" aria-label="View PayPilot on GitHub">
+      <svg width="19" height="19" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 .6a11.7 11.7 0 0 0-3.7 22.8c.59.1.8-.25.8-.56v-2.2c-3.26.7-3.94-1.38-3.94-1.38-.53-1.35-1.3-1.7-1.3-1.7-1.06-.73.08-.71.08-.71 1.18.08 1.8 1.21 1.8 1.21 1.04 1.8 2.75 1.28 3.42.98.1-.75.4-1.27.74-1.56-2.6-.29-5.34-1.3-5.34-5.78 0-1.28.46-2.33 1.21-3.15-.12-.3-.52-1.48.12-3.1 0 0 .99-.31 3.22 1.2a11.3 11.3 0 0 1 5.87 0c2.24-1.51 3.22-1.2 3.22-1.2.64 1.62.24 2.8.12 3.1a4.55 4.55 0 0 1 1.21 3.15c0 4.5-2.75 5.49-5.36 5.78.43.36.8 1.08.8 2.18v3.18c0 .31.21.67.81.56A11.7 11.7 0 0 0 12 .6Z"/></svg>
+      <span>GitHub</span>
+    </a>
+    <a class="staff" href="/merchant">Staff sign in <svg class="out" aria-hidden="true"><use href="#out"/></svg></a>
+  </div>
 </header>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M5 5h14v14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol></svg>
 <main>
-<div class="intro">
-<h1>Shop with AI. <em>Stay in control.</em></h1>
-<p>Set a budget, find a product and approve purchases before checkout. See how each decision looks from both sides of the store.</p>
-</div>
-<nav aria-label="Explore the demo">
-<a class="card" href="/test/checkout.html" style="--wash:#d8f3e7">
-<figure aria-hidden="true"><svg viewBox="0 0 340 180">
-<ellipse cx="173" cy="152" rx="86" ry="8" fill="#aadfc9" stroke="none"/>
-<g transform="rotate(-8 163 100)"><path fill="#48c9a2" d="m110 55 97 0 19 94H100Z"/><path fill="#fffdf7" d="M110 55h79l12 94H100Z"/><path d="M131 73V47a19 19 0 0 1 38 0v26"/><path fill="#3154d9" d="m150 91 7 12 14 2-10 10 2 14-13-7-13 7 3-14-11-10 15-2Z"/></g>
-<g transform="rotate(18 223 83)"><path fill="#ffbf61" d="m202 61 35 0 14 16-14 17h-35Z"/><circle cx="236" cy="77" r="3" fill="#162748"/></g>
-<path d="M82 70h14m-7-7v14m139-47v13m-7-7h14"/></svg></figure>
-<div class="copy"><span class="label">Buyer</span><h2>Shopping store</h2><p>Search the catalog, build a cart and try a Razorpay test checkout.</p><span class="action">Open store <span class="arrow">→</span></span></div></a>
-<a class="card" href="/test/agent-chat.html" style="--wash:#e1e5ff">
-<figure aria-hidden="true"><svg viewBox="0 0 340 180">
-<ellipse cx="172" cy="152" rx="85" ry="8" fill="#bdc8fa" stroke="none"/>
-<path d="M114 36h92q23 0 23 23v39q0 21-23 21h-55l-33 22v-22h-4q-23 0-23-21V59q0-23 23-23Z" fill="#4264e6"/>
-<path d="M137 66v12m29-12v12m-26 13q12 10 24 0" stroke="#fff" stroke-width="6"/>
-<path d="M193 91h46q15 0 15 15v15q0 14-15 14v15l-23-15h-23q-15 0-15-14v-15q0-15 15-15Z" fill="#fffdf7"/>
-<path d="M201 113h1m14 0h1m14 0h1" stroke-width="7"/>
-<path fill="#ffcc69" d="M228 19q3 23 23 25-20 4-23 25-4-21-23-25 19-2 23-25Z"/><path d="M69 84h13m-6-7v14m177-22h12m-6-6v12"/></svg></figure>
-<div class="copy"><span class="label">Buyer</span><h2>AI shopping assistant</h2><p>Try asking “Find a power bank under ₹1,000” and set your spending limits.</p><span class="action">Start a chat <span class="arrow">→</span></span></div></a>
-<a class="card" href="/merchant?demo=1" style="--wash:#ffe9cf">
-<figure aria-hidden="true"><svg viewBox="0 0 340 180">
-<ellipse cx="172" cy="152" rx="91" ry="8" fill="#f8d2aa" stroke="none"/>
-<rect x="89" y="36" width="161" height="109" rx="13" fill="#fffdf7"/><path d="M90 60h159"/><path d="M104 49h1m10 0h1m10 0h1" stroke-width="5"/>
-<path fill="#83dbc0" d="M112 128v-21h19v21zm35 0V94h19v34zm35 0V82h19v46z"/>
-<path d="m111 94 34-16 15 2 29-13" stroke="#345fee"/>
-<circle cx="234" cy="118" r="31" fill="#ffbc59"/><path d="M225 105h18m-18 6h18m-18-6h5a7 7 0 0 1 0 14h-5l14 13"/>
-<path d="M74 94H61m7-7v14m199-48h14m-7-7v14"/></svg></figure>
-<div class="copy"><span class="label">Demo · No login required</span><h2>Merchant dashboard</h2><p>Simulate a sale, explore sample orders and trace spending decisions.</p><span class="action">Explore dashboard <span class="arrow">→</span></span></div></a>
-</nav>
+  <section class="hero">
+    <div class="intro">
+      <h1>Shop with AI.<br>Stay in <span>control.</span></h1>
+      <p>Find products, set spending limits and approve purchases before checkout.</p>
+    </div>
+    <div class="sky" aria-hidden="true">
+      <svg viewBox="0 0 610 340" fill="none">
+        <path d="M29 279C91 298 191 242 157 188C119 128 26 245 164 258C260 267 310 155 440 130" stroke="#ff773c" stroke-dasharray="5 6" stroke-width="1.6"/>
+        <circle cx="29" cy="279" r="11" stroke="#fa6c32" opacity=".45"/><circle cx="29" cy="279" r="4" fill="#ff773c"/>
+        <g stroke="#b7b8bb" opacity=".5"><path d="M112 97h12m-6-6v12m373 151h12m-6-6v12M548 162h8m-4-4v8M298 43h8m-4-4v8"/></g>
+      </svg>
+      <img src="/test/pilot/plane.webp" alt="" fetchpriority="high">
+    </div>
+  </section>
+  <nav aria-label="Explore PayPilot">
+    <a class="module" href="/test/checkout.html">
+      <div class="scene"><img src="/test/pilot/bag.webp" alt=""></div>
+      <h2>Shopping store</h2>
+      <p>Browse the catalog, build a cart and try Razorpay checkout.</p>
+      <span class="go">Open store <svg class="out" aria-hidden="true"><use href="#out"/></svg></span>
+    </a>
+    <a class="module" href="/test/agent-chat.html">
+      <div class="scene"><img src="/test/pilot/robot.webp" alt=""></div>
+      <h2>AI shopping assistant</h2>
+      <p>Try asking “Find me a power bank under ₹1,000” to get started.</p>
+      <span class="go">Start a chat <svg class="out" aria-hidden="true"><use href="#out"/></svg></span>
+    </a>
+    <a class="module" href="/merchant?demo=1">
+      <div class="scene"><img src="/test/pilot/chart.webp" alt=""></div>
+      <h2>Merchant dashboard</h2>
+      <p>Simulate a sale and explore sample transactions. No login required.</p>
+      <span class="go">Explore dashboard <svg class="out" aria-hidden="true"><use href="#out"/></svg></span>
+    </a>
+  </nav>
 </main>
-<footer><span>Razorpay test mode · No real payments</span><a href="/merchant">Staff sign in</a><a href="/docs">API documentation ↗</a></footer>
+<footer>
+  <span><svg width="16" height="18" viewBox="0 0 18 20" stroke="currentColor" stroke-width="1.5" fill="none" aria-hidden="true"><path d="M9 1 16 4v6q0 5-7 9-7-4-7-9V4Z"/><path d="m5.5 9 2.6 2.6 4.5-5"/></svg>Razorpay test mode · No real payments</span>
+  <a href="/docs">API documentation <svg class="out" aria-hidden="true"><use href="#out"/></svg></a>
+</footer>
 </div>
-</body></html>
+<script>
+const motion = matchMedia('(prefers-reduced-motion: no-preference) and (hover: hover)');
+const plane = document.querySelector('.sky img');
+document.addEventListener('pointermove', event => {
+  if (!motion.matches) return;
+  plane.style.setProperty('--x', (event.clientX / innerWidth - .5) * 22 + 'px');
+  plane.style.setProperty('--y', (event.clientY / innerHeight - .5) * 16 + 'px');
+});
+for (const card of document.querySelectorAll('.module')) {
+  card.addEventListener('pointermove', event => {
+    if (!motion.matches) return;
+    const box = card.getBoundingClientRect();
+    card.style.setProperty('--rx', (.5 - (event.clientY - box.top) / box.height) * 18 + 'deg');
+    card.style.setProperty('--ry', ((event.clientX - box.left) / box.width - .5) * 24 + 'deg');
+  });
+}
+</script>
+</body>
+</html>
