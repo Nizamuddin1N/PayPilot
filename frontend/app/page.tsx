@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { createDemo, type Demo } from "@/lib/demo";
 import Analytics from "./analytics";
 import { API_BASE, fetchAuditTrail, fetchSessions, SignedOut, staffAccount, type AuditEvent, type SessionSummary } from "@/lib/api";
 import { describeEvent, type Tone } from "@/lib/auditLabels";
@@ -62,16 +63,23 @@ function TimelineRow({ event }: { event: AuditEvent }) {
 }
 
 export default function DashboardPage() {
+  const [demo,setDemo] = useState<Demo|null>(null);
   const [email, setEmail] = useState<string | null>(null);
   const [pending, setPending] = useState(true);
   const [error, setError] = useState("");
   const signOut = useCallback(() => setEmail(null), []);
   useEffect(() => {
     let active = true;
+    if (new URLSearchParams(window.location.search).get("demo")==="1") {
+      Promise.resolve().then(()=>{if(active) setDemo(createDemo(Date.now(),0));});
+      return ()=>{active=false;};
+    }
     staffAccount("me").then(data => { if (active) setEmail(data.email); })
       .catch(() => {}).finally(() => { if (active) setPending(false); });
     return () => { active = false; };
   }, []);
+  if (demo) return <Dashboard email="Sample data" demo={demo} signOut={signOut}
+    simulate={()=>setDemo(createDemo(Date.now(),demo.simulations+1))}/>;
   if (email) return <Dashboard email={email} signOut={signOut} />;
   return <main className="grid min-h-screen place-items-center p-6">
     <form className="w-full max-w-sm space-y-5 rounded-xl border border-border bg-card p-7" onSubmit={async event => {
@@ -89,17 +97,19 @@ export default function DashboardPage() {
       <label className="block">Password<input className="mt-1 w-full rounded border p-2" type="password" name="password" autoComplete="current-password" required /></label>
       {error && <p role="alert" className="text-danger">{error}</p>}
       <button disabled={pending} className="w-full rounded bg-blue-700 py-2 text-white disabled:opacity-50">Sign in</button>
+      <a className="block rounded border border-border p-2 text-center font-medium" href="?demo=1">Explore demo without signing in →</a>
     </form>
   </main>;
 }
 
-function Dashboard({email, signOut}: {email: string; signOut: () => void}) {
+function Dashboard({email, signOut, demo, simulate}: {email: string; demo?:Demo; simulate?:()=>void; signOut: () => void}) {
   const [mode,setMode] = useState("Overview");
   const [selected,setSelected] = useState<string | null>(null);
   const [connection,setConnection] = useState("Connecting");
   const [revision,refresh] = useState(0);
   const [error,setError] = useState("");
   useEffect(() => {
+    if (demo) return;
     const source = new EventSource(API_BASE + "/api/analytics/stream", {withCredentials:true});
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -122,30 +132,37 @@ function Dashboard({email, signOut}: {email: string; signOut: () => void}) {
       }).catch(() => {});
     };
     return () => { active=false; source.close(); clearTimeout(timer); };
-  }, [signOut]);
+  }, [signOut,demo]);
   return <div className="merchant">
     <header className="mast"><div className="frame">
       <a href={API_BASE ? API_BASE + "/test/home.html" : "/"} aria-label="PayPilot home" className="brand"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
         <path fill="#89e2ce" d="M2 5h28l-3 6H0zm5 9h16l-3 6H4zm5 9h6l-3 6H9z"/>
       </svg>PayPilot</a>
       <nav>{["Overview","Audit trail"].map(m=><button key={m} aria-pressed={mode===m} onClick={()=>setMode(m)}>{m}</button>)}</nav>
-      <span className={connection==="Live"?"signal online":"signal"} role="status">{connection}</span>
+      <span className={connection==="Live"?"signal online":"signal"} role="status">{demo?"Demo":connection}</span>
       <span className="mail">{email}</span>
-      <button className="exit" onClick={async () => {
+      {demo?<a className="exit" href={API_BASE ? API_BASE + "/test/home.html" : "/"}>Exit demo</a>:<button className="exit" onClick={async () => {
         try { await staffAccount("logout"); signOut(); }
         catch { setError("Sign out failed. Please try again."); }
-      }}>Sign out</button>
+      }}>Sign out</button>}
     </div></header>
+    {demo && <div className="frame demo-tools">
+      <span aria-live="polite">{demo.simulations ?
+        "Simulated sales today · "+demo.simulations+" × ₹999" : "Explore sample orders and audit events."} No real payments.</span>
+      <div className="controls"><button onClick={()=>{simulate?.();setMode("Overview");setSelected(null);}}>Simulate ₹999 sale</button>
+      <a href={API_BASE ? "/" : "/merchant"}>Staff sign in</a></div>
+    </div>}
     {error && <p role="alert">{error}</p>}
     {connection!=="Live" && connection!=="Connecting" && <p className="frame notice">Updates paused. Displayed data may be stale. <button onClick={()=>location.reload()}>Reconnect</button></p>}
     <div className="frame" hidden={mode!=="Overview"}>
-      <Analytics revision={revision} signOut={signOut} openAudit={id=>{setSelected(id);setMode("Audit trail");}}/>
+      <Analytics key={demo?.simulations} demo={demo} revision={revision} signOut={signOut} openAudit={id=>{setSelected(id);setMode("Audit trail");}}/>
     </div>
-    {mode==="Audit trail" && <Audit revision={revision} selected={selected} setSelected={setSelected} signOut={signOut}/>}
+    {mode==="Audit trail" && <Audit demo={demo} revision={revision} selected={selected} setSelected={setSelected} signOut={signOut}/>}
   </div>;
 }
 
-function Audit({revision, selected, setSelected, signOut}: {
+function Audit({revision, selected, setSelected, signOut, demo}: {
+  demo?:Demo;
   revision:number; selected:string|null; setSelected:(id:string)=>void; signOut:()=>void;
 }) {
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
@@ -155,7 +172,7 @@ function Audit({revision, selected, setSelected, signOut}: {
 
   useEffect(() => {
     let active=true;
-    fetchSessions().then(data=>{
+    (demo?Promise.resolve(demo.sessions):fetchSessions()).then(data=>{
       if (!active) return;
       setSessions(data);
       if (!selected && data.length) setSelected(data[0].session_id);
@@ -165,14 +182,14 @@ function Audit({revision, selected, setSelected, signOut}: {
       else setError("Could not load sessions.");
     });
     return ()=>{active=false;};
-  }, [revision, selected, setSelected, signOut]);
+  }, [revision, selected, setSelected, signOut, demo]);
 
   useEffect(() => {
     if (!selected) return;
     let cancelled = false;
     const load = async () => {
       try {
-        const data = await fetchAuditTrail(selected);
+        const data = demo ? {events:demo.trails.get(selected) ?? []} : await fetchAuditTrail(selected);
         if (!cancelled) { setEvents(data.events); setError(null); }
       } catch (e) {
         if (!cancelled && e instanceof SignedOut) signOut();
@@ -181,7 +198,7 @@ function Audit({revision, selected, setSelected, signOut}: {
     };
     load();
     return () => { cancelled = true; };
-  }, [revision, selected, signOut]);
+  }, [revision, selected, signOut, demo]);
 
   const visibleEvents = showAll ? events : events.filter((e) => describeEvent(e).curated);
 
@@ -205,7 +222,7 @@ function Audit({revision, selected, setSelected, signOut}: {
             {sessions.map((s) => (
               <li key={s.session_id}>
                 <button
-                  onClick={() => {setSelected(s.session_id);setEvents([]);}}
+                  onClick={() => {if(selected!==s.session_id){setSelected(s.session_id);setEvents([]);}}}
                   className={`w-full text-left px-4 py-3 border-b border-border transition-colors cursor-pointer ${
                     selected === s.session_id ? "bg-accent/10" : "hover:bg-black/2 dark:hover:bg-white/3"
                   }`}

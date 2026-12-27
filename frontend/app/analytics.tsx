@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import type { Demo } from "@/lib/demo";
 import { API_BASE } from "@/lib/api";
 
 type Day = {day:string; revenue:number};
@@ -56,7 +57,8 @@ function Chart({days}:{days:Day[]}) {
   </section>;
 }
 
-export default function Analytics({revision,signOut,openAudit}:{
+export default function Analytics({revision,signOut,openAudit,demo}:{
+  demo?:Demo;
   revision:number; signOut:()=>void; openAudit:(id:string)=>void;
 }) {
   const [dates,setDates]=useState(()=>range(30));
@@ -68,7 +70,7 @@ export default function Analytics({revision,signOut,openAudit}:{
   const valid=!!dates.start && !!dates.end && dates.start<=dates.end &&
     Date.parse(dates.end)-Date.parse(dates.start)<366*86400000;
   useEffect(()=>{
-    if (!valid) return;
+    if (!valid || demo) return;
     const controller=new AbortController();
     const timer=setTimeout(async()=>{
       try {
@@ -83,7 +85,7 @@ export default function Analytics({revision,signOut,openAudit}:{
       }
     },100);
     return ()=>{clearTimeout(timer);controller.abort();};
-  },[query,filter.page,revision,signOut,valid,tick]);
+  },[query,filter.page,revision,signOut,valid,tick,demo]);
   useEffect(()=>{
     if (report?.next_expiry_ms==null) return;
     const timer=setTimeout(()=>bump(n=>n+1),report.next_expiry_ms+150);
@@ -92,7 +94,8 @@ export default function Analytics({revision,signOut,openAudit}:{
   function changeDates(next:typeof dates) {
     setDates(next);setFilter({...filter,page:1});setReport(null);
   }
-  const d=report;
+  const example=demo && valid ? demo.report(query,filter.page) : null;
+  const d=example ?? report;
   return <main className="report">
     <div className="line heading">
       <div><h1>Sales overview</h1><p className="caption">Order creation dates · UTC</p></div>
@@ -149,7 +152,7 @@ export default function Analytics({revision,signOut,openAudit}:{
         <div className="controls">
           <input type="search" aria-label="Search by order or payment ID" placeholder="Order or payment ID" maxLength={128}
             value={filter.order_id} onChange={e=>setFilter({order_id:e.target.value,page:1})}/>
-          <a href={API_BASE+"/api/analytics/export?"+query} download>Export CSV ↓</a>
+          <a href={demo?example?.csv:API_BASE+"/api/analytics/export?"+query} download={demo?"paypilot-demo.csv":true}>Export CSV ↓</a>
         </div>
       </div>
       {d && (d.matches===0?<p className="empty">No matching orders.</p>:<>

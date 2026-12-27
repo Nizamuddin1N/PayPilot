@@ -86,6 +86,8 @@ button:not(:disabled), summary { cursor:pointer }
 button:disabled { opacity:.48 }
 .merchant { font-size:14px; font-variant-numeric:tabular-nums; }
 .frame { width:min(1232px,94%); margin-inline:auto }
+.demo-tools { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding:16px 0; font-size:14px; border-bottom:1px solid var(--border) }
+.demo-tools .controls button { background:#214fc0; color:white; border-color:#214fc0 }
 .mast { background:#102038; color:white }
 .mast .frame,.line,.brand,.controls,.mast nav,.axis,.signal { display:flex;align-items:center;gap:12px }
 .line,.axis { justify-content:space-between }
