@@ -28,6 +28,38 @@ Check provider billing and quotas before enabling public chat. For signed test
 webhooks, also set RAZORPAY_WEBHOOK_SECRET and register the HTTPS path
 `/api/webhooks/razorpay` on the public domain. Redeploy after changing settings.
 
+## Phase 8 • Buyer activity
+
+Sign in to the store and open **My activity → Enable history**. Close the dialog,
+search the catalog, expand **Product details** for a few seconds, then add an item
+to the cart. Reopen **My activity** in the store or chat. The latest 50 events
+appear first. The 30-day summary refreshes asynchronously. Pause to keep existing
+history without adding events. Clear to erase the journal and profile summary.
+Clearing keeps the current on/off setting. Pause first to start again with a blank history.
+Separate order, security audit, aggregate search and chat records are unaffected.
+
+- Buyer-only `GET /api/me/activity/settings` loads the preference. `GET /api/me/activity`
+  returns the timeline and summary. `PUT` updates consent and `DELETE` clears history.
+  Both changes rotate a revision so older tabs cannot replay queued events. Refresh
+  other tabs after changes.
+- `POST /api/me/activity/events` accepts up to 40 client signals per batch.
+  The store reports a card at least half in view once per rendering, opening details,
+  visible detail time (up to 300 seconds per segment) and the first search result
+  or no match. These are approximate signals, not proof of attention. The journal
+  stores no raw query, chat message, browser fingerprint or payment credentials.
+  Browser delivery is best effort. Event IDs deduplicate retries within retained history.
+- The backend records AI catalog searches, cart mutations and each distinct paid
+  product in the originating transaction. The verified payment transition prevents
+  double counting webhook and checkout callbacks. No backfill of older orders.
+- A FastAPI lifespan task polls every five seconds when idle. Each profile stores
+  its next refresh time in the same transaction as the events. PostgreSQL workers
+  claim rows with `FOR UPDATE SKIP LOCKED` and rebuild counts and the three most
+  explored categories (detail opens, cart adds and paid items). Failed transactions
+  remain due for retry. Expired entries are excluded on reads and removed on the
+  next worker pass. The task resumes when a sleeping service wakes.
+- Tables are created on startup. No new service or API key is required. Run
+  `python -m unittest test_phase1 -k test_activity` from the backend environment.
+
 ## Phase 7 local deployment
 
 Start Docker Desktop with Linux containers and Compose v2. From this directory

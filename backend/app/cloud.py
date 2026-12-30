@@ -64,6 +64,8 @@ else:
             return JSONResponse({"detail": "Chat is disabled until the merchant connects Gemini."}, 503)
         if path.startswith("/api/") and request.method in {"POST", "DELETE", "PATCH"} and path != "/api/webhooks/razorpay":
             group, limit = ("auth", 15) if path.startswith("/api/auth/") else ("writes", 60)
+            if path.rstrip("/") == "/api/me/activity/events":
+                group, limit = "activity", 120
             if path.startswith("/api/agent/"):
                 group, limit = "agent", 6
             try:

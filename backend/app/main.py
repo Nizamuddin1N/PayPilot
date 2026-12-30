@@ -1,3 +1,6 @@
+from contextlib import asynccontextmanager
+import asyncio
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.exception_handlers import request_validation_exception_handler
@@ -7,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import ALLOWED_ORIGINS
 from app.database import Base, engine
-from app import auth
+from app import auth, activity
 from app.sessions import cache
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -16,7 +19,18 @@ from app.routers import agent, analytics, audit, cart, catalog, limits, orders, 
 
 Base.metadata.create_all(bind=engine)
 
-app = FastAPI(title="TrustRail — Agentic Commerce")
+@asynccontextmanager
+async def lifespan(app):
+    stop = asyncio.Event()
+    task = asyncio.create_task(activity.worker(stop))
+    try:
+        yield
+    finally:
+        stop.set()
+        await task
+
+
+app = FastAPI(title="TrustRail — Agentic Commerce", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -27,6 +41,7 @@ app.add_middleware(
 )
 
 app.include_router(auth.router)
+app.include_router(activity.router)
 app.include_router(analytics.router)
 app.include_router(cart.router)
 app.include_router(limits.router)

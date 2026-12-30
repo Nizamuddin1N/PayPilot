@@ -118,11 +118,11 @@ searchForm.onsubmit = event => {
   const params = new URLSearchParams(new FormData(searchForm));
   if (!params.get("max_price")) params.delete("max_price");
   applied = params.toString();
-  loadCatalog();
+  loadCatalog(true);
 };
 searchForm.onreset = () => { applied = ""; loadCatalog(); };
 
-async function loadCatalog() {
+async function loadCatalog(searched = false) {
   const current = ++generation;
   const info = document.getElementById("search-info");
   const grid = document.getElementById("grid");
@@ -146,9 +146,11 @@ async function loadCatalog() {
   if (mode === "keyword") info.textContent += " · Keyword search only";
   if (mode === "pgvector" || mode === "local") info.textContent += " · Best matches first";
   grid.innerHTML = "";
+  if (searched) document.dispatchEvent(new CustomEvent("catalog-search", {detail: products[0]?.id}));
   for (const p of products) {
     const card = document.createElement("div");
     card.className = "card";
+    card.dataset.product = p.id;
     const outOfStock = p.stock <= 0;
     card.innerHTML = `
       <h3></h3>
@@ -163,8 +165,15 @@ async function loadCatalog() {
     card.querySelector("button").dataset.id = p.id;
     card.querySelector("button").addEventListener("click", () => buy(p.id));
     card.querySelectorAll("button")[1].onclick = async () => (await import("/test/cart.js")).showCart(p.id);
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.style.cssText = "cursor:pointer;color:#244bb5;font-size:14px;padding:5px 0";
+    summary.textContent = "Product details";
+    details.append(summary, p.description || p.name);
+    card.querySelector("button").before(details);
     grid.appendChild(card);
   }
+  document.dispatchEvent(new Event("catalog-rendered"));
 }
 
 async function buy(productId) {

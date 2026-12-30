@@ -6,6 +6,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.audit import log_audit
+from app.activity import record
 from app.guardrails import check_guardrails
 from app.search import Filters, record_match, search
 from app.purchases import start_purchase
@@ -20,6 +21,7 @@ def search_catalog_impl(db: Session, session_id: str, category=None, max_price_i
     result = search(db, filters)
     if track:
         record_match(db, filters, result)
+        record(db, session_id, "ai_search", result.products[0].id if result.products else None)
     products, stock = result.products, result.stock
     results = [
         {

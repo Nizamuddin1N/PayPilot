@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 
 from app import inventory
+from app.activity import record
 from app.audit import log_audit
 from app.database import get_db
 from app.failure_handling import handle_payment_failure
@@ -27,6 +28,9 @@ def _mark_paid(db: Session, order: Order, payment_id: str | None, source: str):
         updates, synchronize_session=False)
     if won:
         inventory.capture(db, order)
+        products = [line.product_id for line in inventory.lines(db, order.id)]
+        for pid in products or [order.product_id]:
+            record(db, order.session_id, "purchase", pid)
         log_audit(db, order.session_id, "payment_result", {
             "order_id": order.id, "status": "captured", "amount_inr": order.amount_inr, "source": source,
         }, commit=False)

@@ -65,6 +65,8 @@
     cart.textContent = "View cart";
     cart.onclick = async () => (await import("/test/cart.js")).showCart();
     bar.append(cart, limits, logout);
+    import("/test/activity.js").then(module => module.mount(bar, logout))
+      .catch(() => console.warn("Activity controls unavailable"));
     const nav = document.createElement("nav");
     nav.style.cssText = "display:flex;gap:20px;align-items:center;font-size:14px;margin-bottom:20px";
     const chat = location.pathname.endsWith("agent-chat.html");

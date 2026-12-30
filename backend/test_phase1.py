@@ -86,6 +86,10 @@ class Phase1(unittest.TestCase):
             for p in PRODUCTS:
                 db.add(Product(**{**p, "tags": json.dumps(p["tags"])}))
             db.add(Guardrail(**GUARDRAIL_CONFIG))
+        if self._testMethodName in ("test_activity_ai_search_and_worker_recovery",
+                                    "test_activity_profile_retention_and_clear"):
+            # Drive the background queue manually for deterministic fault injection.
+            self.enterContext(patch("app.activity.worker", new=lambda stop: stop.wait()))
         self.c = self.enterContext(TestClient(app))
         self.assertEqual(self.c.post("/api/auth/register", json=BUYER).status_code, 201)
         self.assertEqual(self.c.get("/test/checkout.html").status_code, 200)
@@ -110,6 +114,100 @@ class Phase1(unittest.TestCase):
     def events(self, name):
         with SessionLocal() as db:
             return db.query(AuditLog).filter_by(event_type=name).count()
+
+    activity = "/api/me/activity"
+
+    def enable_history(self):
+        result = self.c.put(self.activity, json={"enabled": True, "revision": None})
+        self.assertEqual(result.status_code, 200)
+        return self.c.get(self.activity).json()["revision"]
+
+    def test_activity_privacy_validation_and_replay(self):
+        url = self.activity
+        event = dict(id=str(uuid.uuid4()), kind="open", product_id="ele-004")
+        body = dict(revision="off", events=[event])
+        self.assertFalse(self.c.get(url).json()["enabled"])
+        self.assertEqual(self.c.get(url+"/settings").json(), {"enabled":False,"revision":None})
+        self.assertEqual(self.c.post(url+"/events", json=body).status_code, 409)
+        self.add()
+        body["revision"] = self.enable_history()
+        self.assertFalse(self.c.get(url).json()["events"])
+        for changes in [dict(kind="purchase"), dict(kind="add_to_cart"), dict(user_id="x"),
+                        dict(product_id="unknown"), dict(seconds=3), dict(kind="engagement", seconds=301)]:
+            bad = dict(body, events=[dict(event, **changes)])
+            self.assertEqual(self.c.post(url+"/events", json=bad).status_code, 422)
+        body["events"].append(event)
+        with ThreadPoolExecutor(4) as pool:
+            results = list(pool.map(lambda _: self.c.post(url+"/events", json=body).json(), range(4)))
+        self.assertEqual(sum(r["accepted"] for r in results), 1)
+        with TestClient(app) as other:
+            self.assertEqual(other.get(url).status_code, 401)
+            other.post("/api/auth/register", json={**BUYER, "email":"another@example.com"})
+            self.assertFalse(other.get(url).json()["events"])
+            self.assertEqual(other.delete(url+"?revision="+body["revision"]).status_code, 409)
+        self.assertEqual(self.c.put(url, json=dict(enabled=False, revision=body["revision"])).status_code, 200)
+        self.add()
+        paused = self.c.get(url).json()
+        self.assertEqual(len(paused["events"]), 1)
+        self.assertFalse(paused["enabled"])
+        self.assertEqual(self.c.delete(url+"?revision="+paused["revision"]).status_code, 200)
+        self.assertFalse(self.c.get(url).json()["events"])
+        self.assertIsNone(self.c.get(url).json()["summary"])
+        self.assertTrue(self.cart()["items"])
+
+    def test_activity_profile_retention_and_clear(self):
+        from app.activity import Event, Profile, process_one, now
+        revision = self.enable_history()
+        events = [dict(kind=kind, product_id="ele-004", id=str(uuid.uuid4()))
+                  for kind in ["search", "impression", "open", "engagement"]]
+        events[-1]["seconds"] = 9
+        body = dict(revision=revision, events=events)
+        self.assertEqual(self.c.post(self.activity+"/events", json=body).json()["accepted"], 4)
+        process_one()
+        summary = self.c.get(self.activity).json()["summary"]
+        self.assertEqual(summary["seconds"], 9)
+        self.assertEqual(summary["categories"][0][1], 1)
+        with SessionLocal.begin() as db:
+            db.query(Event).update({Event.created_at: now()-timedelta(days=31)})
+            db.query(Profile).update({Profile.due_at: now(), Profile.expires_at: now()})
+        process_one()
+        self.assertFalse(self.c.get(self.activity).json()["events"])
+        with SessionLocal() as db:
+            self.assertEqual(db.query(Event).count(), 0)
+        self.add()
+        self.c.delete(self.activity+"?revision="+revision)
+        self.assertEqual(self.c.post(self.activity+"/events", json=body).status_code, 409)
+        process_one()
+        self.assertIsNone(self.c.get(self.activity).json()["summary"])
+
+    def test_activity_cart_and_capture(self):
+        self.enable_history()
+        self.add(key="same")
+        self.add(key="same")
+        self.c.patch("/api/cart/items/app-001", json={"quantity":2})
+        self.c.delete("/api/cart/items/app-001")
+        self.checkout()
+        def kinds():
+            return [e["kind"] for e in self.c.get(self.activity).json()["events"]]
+        self.assertCountEqual(kinds(), ["add_to_cart", "update_quantity", "remove_from_cart"])
+        self.assertEqual(self.verify().json()["status"], "paid")
+        self.assertEqual(self.hook().status_code, 200)
+        self.assertEqual(kinds().count("purchase"), 1)
+        self.assertEqual(self.events("payment_result"), 1)
+
+    def test_activity_ai_search_and_worker_recovery(self):
+        from app.activity import process_one
+        from app.agent_tools import search_catalog_impl
+        self.enable_history()
+        with SessionLocal() as db:
+            uid = db.query(User).one().id
+            search_catalog_impl(db, uid, category="unknown")
+            search_catalog_impl(db, uid, track=False)
+        with patch("app.activity.json.dumps", side_effect=RuntimeError("retry")):
+            with self.assertRaises(RuntimeError):
+                process_one()
+        process_one()
+        self.assertEqual(self.c.get(self.activity).json()["summary"]["counts"], {"ai_search":1})
 
     def test_catalog_rules_and_missing_stock(self):
         for product, status in [("bok-001", 403), ("ele-006", 409), ("missing", 404)]:

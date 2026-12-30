@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, CheckConstraint, Column, ForeignKey, Integer, String, Text, TIMESTAMP
+from sqlalchemy import Boolean, CheckConstraint, Column, ForeignKey, Index, Integer, String, Text, TIMESTAMP
 from sqlalchemy.sql import func
 
 from app.database import Base
@@ -158,6 +158,27 @@ class SearchHit(Base):
     id = Column(String, primary_key=True)
     product_id = Column(String, nullable=False)
     created_at = Column(TIMESTAMP, server_default=func.now(), index=True, nullable=False)
+
+
+class ActivityProfile(Base):
+    __tablename__ = "activity_profiles"
+    user_id = Column(String, ForeignKey("users.id"), primary_key=True)
+    revision = Column(String, nullable=False)
+    enabled = Column(Boolean, nullable=False)
+    summary = Column(Text)
+    due_at = Column(TIMESTAMP, index=True)
+    expires_at = Column(TIMESTAMP)
+
+
+class ActivityEvent(Base):
+    __tablename__ = "user_activity_events"
+    __table_args__ = (Index("ix_activity_timeline", "user_id", "created_at"),)
+    user_id = Column(String, ForeignKey("activity_profiles.user_id"), primary_key=True)
+    event_id = Column(String, primary_key=True)
+    kind = Column(String, nullable=False)
+    product_id = Column(String)
+    seconds = Column(Integer)
+    created_at = Column(TIMESTAMP, nullable=False)
 
 
 class AuditLog(Base):

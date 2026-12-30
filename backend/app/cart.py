@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from sqlalchemy import text
 
 from app.inventory import available
+from app.activity import record
 from app.models import Cart, CartChange, CartItem, Product, User
 
 
@@ -83,6 +84,7 @@ def change(db, user, action, pid=None, quantity=1, key=None):
         cart.revision = uuid.uuid4().hex
     if key:
         db.add(CartChange(user_id=user, request_key=key, operation=operation))
+    record(db, user, action, pid)
     db.flush()
     result = view(db, user)
     db.commit()
