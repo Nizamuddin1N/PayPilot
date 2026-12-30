@@ -28,6 +28,54 @@ Check provider billing and quotas before enabling public chat. For signed test
 webhooks, also set RAZORPAY_WEBHOOK_SECRET and register the HTTPS path
 `/api/webhooks/razorpay` on the public domain. Redeploy after changing settings.
 
+## Phase 11 • Checkout security
+
+The buyer store and chat share **Security alerts**. Staff can use **Security**
+to filter alerts and open a buyer's audit trail. The public dashboard demo
+renders a fixed example without loading security records.
+
+The purchase service scores eligible direct, cart and agent intents inside
+the buyer lock, after hard policy checks and before creating an order or
+reserving inventory. Only distinct eligible intents count toward velocity.
+Approvals reevaluate current risk and keep the highest score already reached.
+Browsing history and recommendations are never used as security evidence.
+
+| Signal | Points |
+|---|---:|
+| At least 1.75 times the paid median and ₹500 above it | 30 |
+| At least 3 times the median and ₹1,000 above it, replacing the 30 points | 65 |
+| Elevated amount also unusual compared with its three nearest neighbors | +30 |
+| Four or five distinct checkout intents within two minutes including this one | 35 |
+| Six or more within two minutes | 65 |
+| Two provider-confirmed failures in ten minutes | 35 |
+| Three or more in ten minutes | 65 |
+| Overall or matching channel permissions relaxed in ten minutes | 25 |
+
+Amount checks need five paid purchases. They use up to 80 paid orders
+created within 90 days. With eight or more samples, a local, unsupervised
+nearest-neighbor check compares the third-nearest log amount distance with
+historical leave-one-out distances (90th percentile with a 0.40 floor).
+These initial thresholds are heuristics. The capped 0–100 score is a review
+priority, not a probability or a validated fraud prediction.
+
+At 60 points the existing five-minute approval flow requires the buyer's
+password. Only the browser approval endpoint accepts it, separately from
+chat. Three failed verification attempts in a rolling ten-minute window
+pause further password checks for purchases and AI permission increases.
+This is password reauthentication, not MFA. Rejecting remains available.
+An identity check does not capture payment or bypass existing guardrails.
+
+For a disposable test account, set a manual confirmation threshold below
+the price of an available item. Start and reject five separate checkouts
+within two minutes. The sixth should prompt for verification without
+reserving inventory. Reject it, inspect **Security alerts** and reset the
+test account's threshold. No payment is needed.
+
+Buyer-only `GET /api/me/security` and staff-only `GET /api/analytics/security`
+show up to 50 alerts over 30 days. This is a display window, not a deletion
+policy. The new security_events table is created on startup. Run
+`python -m unittest test_phase1 -k phase11` in the backend test environment.
+
 ## Phase 10 • Shopping memory and cart recovery
 
 Open **Shopping memory** in the store or buyer chat. In the chat UI, try

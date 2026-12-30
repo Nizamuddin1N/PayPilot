@@ -510,6 +510,167 @@ class Phase1(unittest.TestCase):
         self.assertEqual(self.c.post(path, json=body).status_code, 404)
         self.remote.assert_not_called()
 
+    def seed_baseline(self, count=8, price=499, age=3, status="paid"):
+        with SessionLocal.begin() as db:
+            user = db.query(User).one().id
+            for i in range(count):
+                db.add(Order(id=str(uuid.uuid4()), session_id=user, amount_inr=price, status=status,
+                             product_id="app-001", created_at=datetime.now(timezone.utc).replace(tzinfo=None)
+                             - timedelta(days=age, minutes=i)))
+
+    def verify_purchase(self, aid, password=BUYER["password"]):
+        return self.c.post("/api/approvals/"+aid+"/approve", json={"password":password})
+
+    def test_phase11_model_and_cold_start(self):
+        from app.security import unusual
+        self.assertFalse(unusual(999, [499]*7))
+        self.assertFalse(unusual(510, [499]*8))
+        self.assertTrue(unusual(999, [499]*8))
+        self.assertFalse(unusual(999, [499,499,499,999,999,999,999,999]))
+        self.seed_baseline(age=91)
+        self.seed_baseline(status="failed")
+        self.assertIn("order_id", self.buy().json())
+        self.assertFalse(self.c.get("/api/me/security").json())
+
+    def test_phase11_challenge_before_reservation_and_password_privacy(self):
+        self.seed_baseline()
+        data = self.buy(key="risk").json()
+        self.assertTrue(data["verification_required"])
+        aid = data["approval_id"]
+        self.assertEqual(self.buy(key="risk").json()["approval_id"], aid)
+        self.assertEqual(self.decide(aid).status_code, 403)
+        bad = "not-a-real-password"
+        self.assertEqual(self.verify_purchase(aid,bad).status_code, 403)
+        rejected = self.c.post("/api/approvals/"+aid+"/approve",json={"password":bad, "verified":True})
+        self.assertEqual(rejected.status_code,422)
+        self.assertNotIn(bad,rejected.text)
+        self.assertEqual(self.free(),50)
+        self.create.assert_not_called()
+        self.assertEqual(self.verify_purchase(aid).json()["order_id"],aid)
+        self.assertEqual(self.free(),49)
+        self.assertEqual(self.verify_purchase(aid).json()["order_id"],aid)
+        self.create.assert_called_once()
+        alerts = self.c.get("/api/me/security").json()
+        check = next(a for a in alerts if a["kind"]=="checkout")
+        self.assertEqual((check["attempts_2m"],check["paid_samples"],check["score"]),(1,8,60))
+        self.assertTrue(check["verified"])
+        self.assertNotIn("buyer",check)
+        with SessionLocal() as db:
+            records = str(alerts) + str([row.detail for row in db.query(AuditLog)])
+            for secret in [bad,BUYER["password"]]:
+                self.assertNotIn(secret,records)
+
+    def test_phase11_attempt_throttle_across_channels(self):
+        self.seed_baseline()
+        first = self.buy().json()["approval_id"]
+        for _ in range(3):
+            self.assertEqual(self.verify_purchase(first,"incorrect").status_code,403)
+        second = self.chat("ele-004")["approval"]
+        self.assertTrue(second["verification_required"])
+        self.assertEqual(self.verify_purchase(second["approval_id"]).status_code,429)
+        self.assertEqual(self.c.patch(self.switch, json={"password":BUYER["password"],
+                         "max_txn_inr":5000}).status_code,429)
+        self.create.assert_not_called()
+        from app.models import SecurityEvent
+        with SessionLocal.begin() as db:
+            for event in db.query(SecurityEvent).filter_by(kind="verification_failed"):
+                event.created_at -= timedelta(minutes=11)
+        self.assertEqual(self.verify_purchase(second["approval_id"]).status_code,200)
+
+    def test_phase11_velocity_and_escalation(self):
+        self.limits(confirm_above_inr=1)
+        ids = [self.buy().json()["approval_id"] for _ in range(6)]
+        self.assertEqual(self.decide(ids[0]).status_code,403)
+        self.assertEqual(self.decide(ids[-1],"reject").status_code,200)
+        self.assertEqual(self.verify_purchase(ids[-1]).status_code,409)
+        self.create.assert_not_called()
+        self.assertEqual(self.verify_purchase(ids[0]).status_code,200)
+        self.assertEqual(self.events("purchase_verified"),1)
+
+    def test_phase11_changed_permissions_are_scoped(self):
+        self.channel("manual",max_txn_inr=2000)
+        self.assertFalse(self.c.get("/api/me/security").json())
+        self.channel("manual",max_txn_inr=3000)
+        self.assertEqual(self.c.get("/api/me/security").json()[0]["kind"],"limits_relaxed")
+        self.assertIsNotNone(self.chat("app-001")["order"])
+        self.assertEqual(len(self.c.get("/api/me/security").json()),1)
+        self.limits(max_txn_inr=200)
+        self.assertEqual(self.buy().status_code,403)
+        self.assertEqual(len(self.c.get("/api/me/security").json()),1)
+
+    def test_phase11_cart_recheck_and_concurrent_approvals(self):
+        self.seed_baseline()
+        self.add(qty=4)
+        review = self.buy_cart().json()
+        self.assertTrue(review["verification_required"])
+        self.add()
+        self.assertEqual(self.verify_purchase(review["approval_id"]).status_code,409)
+        self.assertEqual(self.cart()["total_inr"],2495)
+        aid = self.buy_cart().json()["approval_id"]
+        with ThreadPoolExecutor(2) as pool:
+            responses = list(pool.map(lambda _: self.verify_purchase(aid), range(2)))
+        self.assertTrue(any(r.status_code==200 for r in responses))
+        self.create.assert_called_once()
+        self.assertFalse(self.cart()["items"])
+        self.assertEqual(self.free("app-001"),95)
+
+    def test_phase11_buyer_and_staff_boundaries(self):
+        self.seed_baseline(count=5)
+        aid = self.buy("ele-001").json()["approval_id"]
+        self.assertEqual(self.c.get("/api/analytics/security").status_code,401)
+        with TestClient(app) as other:
+            self.assertEqual(other.get("/api/me/security").status_code,401)
+            other.post("/api/auth/register",json={**BUYER,"email":"second@example.com"})
+            self.assertFalse(other.get("/api/me/security").json())
+            self.assertEqual(other.post("/api/approvals/"+aid+"/approve",json={"password":BUYER["password"]}).status_code,404)
+        self.merchant()
+        response = self.c.get("/api/analytics/security")
+        self.assertEqual(response.status_code,200)
+        self.assertEqual(response.json()[0]["reference"],aid)
+        self.assertNotIn(BUYER["email"],response.text)
+
+    def test_phase11_verified_failures_only(self):
+        for _ in range(3):
+            self.checkout()
+            self.c.post(self.path+"/decline")
+            for _ in range(2):
+                self.assertEqual(self.hook("payment.failed",status="failed").status_code,200)
+        self.assertTrue(self.buy().json()["verification_required"])
+        data = self.c.get("/api/me/security").json()
+        self.assertEqual(sum(row["kind"]=="payment_failed" for row in data),3)
+        self.assertEqual(next(row for row in data if row["kind"]=="checkout")["failed_payments_10m"],3)
+
+    def test_phase11_reject_simulation_and_expiry(self):
+        from app.models import SecurityEvent
+        self.channel("manual",confirm_above_inr=100)
+        for _ in range(5):
+            approval = self.buy().json()
+            self.assertFalse(approval["verification_required"])
+            self.assertEqual(self.decide(approval["approval_id"],"reject").status_code,200)
+        challenge = self.buy().json()
+        self.assertTrue(challenge["verification_required"])
+        with SessionLocal.begin() as db:
+            for row in db.query(SecurityEvent):
+                row.created_at -= timedelta(minutes=3)
+        # Aging out the velocity trigger cannot bypass an issued challenge.
+        aid = challenge["approval_id"]
+        self.assertEqual(self.decide(aid).status_code,403)
+        with SessionLocal.begin() as db:
+            db.get(PurchaseIntent,aid).expires_at -= timedelta(minutes=6)
+        self.assertEqual(self.verify_purchase(aid).status_code,409)
+        self.assertFalse(self.buy().json()["verification_required"])
+        self.create.assert_not_called()
+
+    def test_phase11_security_notification_after_commit(self):
+        from app import live, security
+        from contextlib import ExitStack
+        with ExitStack() as stack:
+            listener = live.Listener(stack)
+            with SessionLocal.begin() as db:
+                uid = db.query(User).one().id
+                security.signal(db, uid, "ai", "verification_failed", "AI permission verification failed")
+            self.assertTrue(listener.wait())
+
     def test_catalog_rules_and_missing_stock(self):
         for product, status in [("bok-001", 403), ("ele-006", 409), ("missing", 404)]:
             self.assertEqual(self.buy(product).status_code, status)
@@ -1027,7 +1188,10 @@ class Phase1(unittest.TestCase):
         self.channel("ai",enabled=True,password=BUYER["password"])
         for aid in [pending,cart]:
             self.assertEqual(self.decide(aid).status_code,409)
-        self.assertTrue(self.chat("ele-004")["order"])
+        # Four recent checkouts plus an AI permission increase need fresh verification.
+        challenge = self.chat("ele-004")["approval"]
+        self.assertTrue(challenge["verification_required"])
+        self.assertEqual(self.verify_purchase(challenge["approval_id"]).status_code,200)
 
     def test_timed_stop_expiry_and_preference_edits(self):
         from app import inventory

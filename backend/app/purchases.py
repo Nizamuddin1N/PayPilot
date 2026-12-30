@@ -1,9 +1,10 @@
 """Serialize budget checks and purchase claims for each authenticated buyer."""
+import json
 import uuid
 from datetime import timedelta, timezone
 
 from fastapi import HTTPException
-from app import ai_control, cart, inventory
+from app import ai_control, cart, inventory, security
 from app.cart import lock_buyer
 from sqlalchemy.orm import Session
 
@@ -32,7 +33,7 @@ def checkout_data(order, items, hold):
 
 def start_purchase(db: Session, session_id: str, product_id: str, request_key: str,
                    *, approval_id: str | None = None, cart_version: str | None = None,
-                   ai: bool = True) -> dict:
+                   ai: bool = True, password=None) -> dict:
     lock_buyer(db, session_id)
     if ai and not approval_id and not request_key.startswith("chat:"):
         request_key = "chat:" + request_key
@@ -101,8 +102,12 @@ def start_purchase(db: Session, session_id: str, product_id: str, request_key: s
                            quantity=quantities[p.id], cart_version=cart_version) for p in products]
         db.add_all(saved)
     items = item_data(saved)
-    if decision["allowed"] == "needs_confirmation" and not approval_id:
+    check = security.assess(db, intent, ai, now)
+    challenge = check.score >= security.CHALLENGE
+    if (decision["allowed"] == "needs_confirmation" or challenge) and not approval_id:
         data = dict(approval_id=intent.id, product_name=summary(items), items=items, amount_inr=total,
+                    verification_required=challenge,
+                    security_reasons=json.loads(check.evidence)["reasons"] if challenge else [],
                     expires_at=intent.expires_at.replace(tzinfo=timezone.utc).isoformat(),
                     status="needs_confirmation")
         log_audit(db, session_id, "confirmation_requested", {"items": items, "amount_inr": total})
@@ -112,6 +117,7 @@ def start_purchase(db: Session, session_id: str, product_id: str, request_key: s
         raise HTTPException(503, "Test checkout is disabled until the merchant connects Razorpay.")
     local_id, amount = intent.id, total
     if approval_id:
+        security.verify(db, check, password)
         log_audit(db, session_id, "approval_granted", {"product_id": product_id, "amount_inr": amount}, commit=False)
     intent.status = "creating"
     order = Order(id=local_id, session_id=session_id, product_id=product_id,

@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import ALLOWED_ORIGINS
 from app.database import Base, engine
-from app import auth, activity, recommendations, shopping_memory, recovery
+from app import auth, activity, recommendations, shopping_memory, recovery, security
 from app.sessions import cache
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
@@ -45,6 +45,7 @@ app.include_router(activity.router)
 app.include_router(recommendations.router)
 app.include_router(shopping_memory.router)
 app.include_router(recovery.router)
+app.include_router(security.router)
 app.include_router(analytics.router)
 app.include_router(cart.router)
 app.include_router(limits.router)
@@ -71,6 +72,8 @@ async def browser_policy(request: Request, call_next):
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, exc: RequestValidationError):
+    if request.url.path.startswith("/api/approvals/"):
+        return JSONResponse({"detail": "Check the approval request."}, status_code=422)
     if request.url.path.startswith("/api/me/limits"):
         return JSONResponse({"detail": "Check the spending limits and field types."}, status_code=422)
     if request.url.path.startswith("/api/auth/"):

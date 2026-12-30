@@ -70,7 +70,13 @@
       try { await (await import("/test/shopping-memory.js")).showMemory(); }
       catch (error) { window.alert(error.message); }
     };
-    bar.append(cart, limits, memory, logout);
+    const alerts = logout.cloneNode(false);
+    alerts.textContent = "Security alerts";
+    alerts.onclick = async () => {
+      try { await (await import("/test/security.js")).showSecurity(); }
+      catch { window.alert("Could not load security alerts. Please try again."); }
+    };
+    bar.append(cart, limits, memory, alerts, logout);
     async function reminder() {
       try {
         const res = await fetch("/api/cart/recovery", {cache:"no-store"});

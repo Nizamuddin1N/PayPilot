@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import ai_control
+from app import ai_control, security as checkout_security
 from app.audit import log_audit
 from app.auth import buyer_id, hasher
 from app.database import get_db
@@ -101,7 +101,14 @@ def validate(fields, db):
         fields["blocked_categories"] = sorted(set(fields["blocked_categories"]))
 
 
-def save(db, user, row, fields, channel):
+def save(db, user, row, fields, channel, before=None):
+    before = before or preferences(db, user, channel, get_guardrail_config(db))
+    before.setdefault("enabled", True)
+    after = {**before, **fields}
+    if channel == "ai" and after["confirm_above_inr"] is None:
+        after["confirm_above_inr"] = get_guardrail_config(db).confirm_above_inr
+    if loosens(before, after):
+        checkout_security.signal(db, user, channel, "limits_relaxed", "Spending permissions increased")
     for name, value in fields.items():
         setattr(row, name, json.dumps(value) if name == "blocked_categories" else value)
     db.add(row)
@@ -140,13 +147,16 @@ def change_channel(channel: Literal["manual", "ai"], changes: ChannelChanges,
         if loosens(before, after):
             if not changes.password:
                 raise HTTPException(403, "Confirm your password to increase AI permissions.")
+            checkout_security.check_retries(db, user)
             try:
                 hasher.verify(db.get(User, user).password_hash, changes.password.get_secret_value())
             except VerifyMismatchError:
+                checkout_security.signal(db, user, "ai", "verification_failed", "AI permission verification failed")
                 if fields.get("enabled") and not before["enabled"]:
-                    log_audit(db, user, "ai_enable_denied", {})
+                    log_audit(db, user, "ai_enable_denied", {}, commit=False)
+                db.commit()
                 raise HTTPException(403, "Incorrect password.") from None
         if "enabled" in fields and (not fields["enabled"] or not before["enabled"]):
             ai_control.transition(db, user, fields["enabled"])
     row = channel_row(db, user, channel, before)
-    return save(db, user, row, fields, channel)
+    return save(db, user, row, fields, channel, before)

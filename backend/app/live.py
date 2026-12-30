@@ -10,7 +10,7 @@ from starlette.concurrency import run_in_threadpool
 
 from app.auth import staff
 from app.database import SessionLocal, engine
-from app.models import AuditLog, Order, Product, Reservation, SearchHit
+from app.models import AuditLog, Order, Product, Reservation, SearchHit, SecurityEvent
 
 changed = Condition()
 revision = 0
@@ -18,7 +18,7 @@ revision = 0
 
 @event.listens_for(SessionLocal, "after_flush")
 def mark_change(db, context):
-    tracked = (AuditLog, Order, Product, Reservation, SearchHit)
+    tracked = (AuditLog, Order, Product, Reservation, SearchHit, SecurityEvent)
     if any(isinstance(obj, tracked) for obj in db.new | db.dirty | db.deleted):
         if db.get_bind().dialect.name == "postgresql":
             # PostgreSQL delivers and coalesces NOTIFY only on successful commit.

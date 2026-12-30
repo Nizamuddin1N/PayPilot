@@ -3,7 +3,8 @@ import uuid
 from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy.orm import Session
 
-from app import inventory
+from app import inventory, security
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from app.activity import record
 from app.audit import log_audit
 from app.database import get_db
@@ -49,6 +50,10 @@ def _mark_failed(db: Session, order: Order, source: str):
     log_audit(db, order.session_id, "payment_result", {
         "order_id": order.id, "status": "failed", "amount_inr": order.amount_inr, "source": source,
     }, commit=False)
+    intent = db.get(PurchaseIntent, order.id)
+    ai = intent and intent.request_key.startswith(order.session_id + ":chat:")
+    security.signal(db, order.session_id, "ai" if ai else "manual", "payment_failed",
+                    "Payment failure confirmed by the provider", order.amount_inr)
     inventory.release(db, order)
     handle_payment_failure(db, order)  # Commits recovery and status together.
 
@@ -81,9 +86,16 @@ def create_order(req: CreateOrderRequest, db: Session = Depends(get_db),
                           ai=False)
 
 
+class Verification(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    password: SecretStr | None = Field(default=None, max_length=128)
+
+
 @router.post("/api/approvals/{approval_id}/approve", response_model=ApprovedOrder)
-def approve(approval_id: str, db: Session = Depends(get_db), session_id: str = Depends(buyer_id)):
-    data = start_purchase(db, session_id, "", "", approval_id=approval_id)
+def approve(approval_id: str, body: Verification | None = None, db: Session = Depends(get_db),
+            session_id: str = Depends(buyer_id)):
+    data = start_purchase(db, session_id, "", "", approval_id=approval_id,
+                          password=body.password if body else None)
     intent = db.get(PurchaseIntent, approval_id)
     if intent.request_key.startswith(f"{session_id}:chat:"):
         data["upsell"] = suggest_upsell(db, session_id, intent.product_id)

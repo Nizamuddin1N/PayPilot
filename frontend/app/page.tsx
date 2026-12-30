@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { createDemo, type Demo } from "@/lib/demo";
 import Analytics from "./analytics";
+import Security from "./security";
 import { API_BASE, fetchAuditTrail, fetchSessions, SignedOut, staffAccount, type AuditEvent, type SessionSummary } from "@/lib/api";
 import { describeEvent, type Tone } from "@/lib/auditLabels";
 
@@ -138,7 +139,7 @@ function Dashboard({email, signOut, demo, simulate}: {email: string; demo?:Demo;
       <a href={API_BASE ? API_BASE + "/test/home.html" : "/"} aria-label="PayPilot home" className="brand"><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
         <path fill="#89e2ce" d="M2 5h28l-3 6H0zm5 9h16l-3 6H4zm5 9h6l-3 6H9z"/>
       </svg>PayPilot</a>
-      <nav>{["Overview","Audit trail"].map(m=><button key={m} aria-pressed={mode===m} onClick={()=>setMode(m)}>{m}</button>)}</nav>
+      <nav>{["Overview","Audit trail","Security"].map(m=><button key={m} aria-pressed={mode===m} onClick={()=>setMode(m)}>{m}</button>)}</nav>
       <span className={connection==="Live"?"signal online":"signal"} role="status">{demo?"Demo":connection}</span>
       <span className="mail">{email}</span>
       {demo?<a className="exit" href={API_BASE ? API_BASE + "/test/home.html" : "/"}>Exit demo</a>:<button className="exit" onClick={async () => {
@@ -158,6 +159,8 @@ function Dashboard({email, signOut, demo, simulate}: {email: string; demo?:Demo;
       <Analytics key={demo?.simulations} demo={demo} revision={revision} signOut={signOut} openAudit={id=>{setSelected(id);setMode("Audit trail");}}/>
     </div>
     {mode==="Audit trail" && <Audit demo={demo} revision={revision} selected={selected} setSelected={setSelected} signOut={signOut}/>}
+    {mode==="Security" && <Security demo={!!demo} revision={revision} signOut={signOut}
+      openAudit={id=>{setSelected(id);setMode("Audit trail");}}/>}
   </div>;
 }
 

@@ -6,12 +6,13 @@ async function sendPurchase(path, body) {
   try {
     response = await fetch(path, options);
   } catch {
+    if (body.password) throw new Error("Verification response lost. Check open orders before retrying.");
     // Replay only the same purchase key when the response was lost.
     response = await fetch(path, options);
   }
   if (response.status === 401) location.reload();
   const data = await response.json();
-  if (!response.ok) throw new Error(data.detail || "Purchase request failed");
+  if (!response.ok) throw Object.assign(new Error(data.detail || "Purchase request failed"), {status:response.status});
   return data;
 }
 
@@ -39,6 +40,21 @@ function reviewPurchase(approval, onApproved, notify, ai = false) {
   approve.style.background = "#2563eb";
   approve.style.color = "white";
   dialog.append(title, description, hint, actions);
+  const challenge = document.createElement("label");
+  const explanation = document.createElement("p");
+  explanation.textContent = (approval.security_reasons || []).join(". ") || "Activity changed during checkout.";
+  const password = document.createElement("input");
+  password.type = "password";
+  password.autocomplete = "current-password";
+  password.maxLength = 128;
+  password.style.cssText = "display:block;width:100%;padding:10px;margin:6px 0 14px;border:1px solid #a7b5ce;border-radius:8px";
+  const warning = document.createElement("p");
+  warning.setAttribute("role","alert");
+  warning.style.color = "#a32824";
+  challenge.append(explanation, "Verify with your PayPilot password", password);
+  challenge.hidden = !approval.verification_required;
+  dialog.insertBefore(challenge,actions);
+  dialog.insertBefore(warning,actions);
   if (ai) {
     const stop = document.createElement("button");
     stop.textContent = "Disable AI purchasing";
@@ -64,17 +80,33 @@ function reviewPurchase(approval, onApproved, notify, ai = false) {
 
   async function decide(action) {
     if (approve.disabled) return;
+    const verify = action === "approve" && !challenge.hidden;
+    if (verify && !password.value) {
+      warning.textContent = "Enter your password or reject this purchase.";
+      password.focus();
+      return;
+    }
     approve.disabled = reject.disabled = true;
     let result;
     try {
-      result = await sendPurchase("/api/approvals/" + approval.approval_id + "/" + action, {});
+      const payload = verify ? {password:password.value} : {};
+      password.value = "";
+      result = await sendPurchase("/api/approvals/" + approval.approval_id + "/" + action, payload);
     } catch (error) {
-      notify(error.message);
-      return;
-    } finally {
+      if (action === "approve" && error.status === 403 && /password/i.test(error.message)) {
+        challenge.hidden = false;
+        warning.textContent = error.message;
+        approve.disabled = reject.disabled = false;
+        password.focus();
+        return;
+      }
       dialog.close();
       dialog.remove();
+      notify(error.message);
+      return;
     }
+    dialog.close();
+    dialog.remove();
     if (action === "approve") onApproved(result);
     else notify("Purchase rejected. No order was created.");
   }

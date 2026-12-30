@@ -128,6 +128,20 @@ class RecoveredCart(Base):
     action = Column(String, nullable=False)
 
 
+class SecurityEvent(Base):
+    __tablename__ = "security_events"
+    __table_args__ = (Index("ix_security_buyer_time", "user_id", "created_at"),)
+    id = Column(String, primary_key=True)
+    user_id = Column(String, nullable=False)
+    kind = Column(String, nullable=False)
+    channel = Column(String, nullable=False)
+    amount_inr = Column(Integer)
+    score = Column(Integer, nullable=False)
+    evidence = Column(Text, nullable=False)
+    created_at = Column(TIMESTAMP, nullable=False, index=True)
+    verified_at = Column(TIMESTAMP)
+
+
 class ShoppingMemory(Base):
     __tablename__ = "shopping_memory"
     user_id = Column(String, ForeignKey("users.id"), primary_key=True)

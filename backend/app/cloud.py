@@ -86,4 +86,8 @@ else:
     def merchant():
         return FileResponse("dashboard/index.html")
 
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon():
+        return FileResponse("dashboard/favicon.ico")
+
     app.mount("/_next", StaticFiles(directory="dashboard/_next"), name="dashboard-assets")

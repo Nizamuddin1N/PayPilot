@@ -99,6 +99,8 @@ class ApprovedOrder(ChatOrder):
 
 
 class ApprovalOut(BaseModel):
+    verification_required: bool = False
+    security_reasons: list[str] = Field(default_factory=list)
     items: list[Line] = Field(default_factory=list)
     approval_id: str
     product_name: str
