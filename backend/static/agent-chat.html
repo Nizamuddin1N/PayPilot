@@ -121,7 +121,7 @@
   .order-card button:hover { background: var(--accent-hover); }
   .order-card.paid { background: #f0fdf4; border-color: #bbf7d0; }
   .order-card.paid .status { color: var(--success); font-weight: 600; }
-  form {
+  #form {
     display: flex;
     gap: 0.5rem;
     margin-top: 1rem;
@@ -152,7 +152,8 @@
   <div class="wrap">
     <h1>Buyer agent — test chat</h1>
     <p class="sub">The assistant remembers up to 10 turns across devices for 30 minutes after your last exchange.
-      <button type="button" id="clear-memory">Clear memory</button></p>
+      <button type="button" id="clear-memory">Clear chat</button>
+      <br>Try “Remember I prefer wireless under ₹2,000” to review and save preferences.</p>
     <div id="log"></div>
     <form id="form">
       <input id="input" type="text" maxlength="4000" placeholder="e.g. I want wireless earbuds under 2000 rupees" autocomplete="off" />
@@ -166,13 +167,16 @@
 const API = window.location.origin;
 let sessionId = null;
 const log = document.getElementById("log");
+document.addEventListener("memory-updated", event => {
+  addMsg("system", event.detail + " A fresh chat context starts now.");
+});
 document.getElementById("clear-memory").onclick = async () => {
   try {
     const res = await fetch("/api/agent/memory", {method: "DELETE"});
     if (res.status === 401) return location.reload();
     if (!res.ok) throw new Error((await res.json()).detail);
     log.replaceChildren();
-    addMsg("system", "Chat memory cleared. Orders and spending limits are unchanged.");
+    addMsg("system", "Chat cleared. Saved shopping preferences, orders and limits are unchanged.");
   } catch (error) { addMsg("system", error.message); }
 };
 
@@ -291,6 +295,13 @@ document.getElementById("form").addEventListener("submit", async (e) => {
   const input = document.getElementById("input");
   const message = input.value.trim();
   if (!message) return;
+  if (/^(?:please\s+)?remember\b/i.test(message)) {
+    try {
+      await (await import("/test/shopping-memory.js")).showMemory(message);
+      input.value = "";
+    } catch (error) { addMsg("system", error.message); }
+    return;
+  }
   input.value = "";
   addMsg("user", message);
 
@@ -299,7 +310,9 @@ document.getElementById("form").addEventListener("submit", async (e) => {
   try {
     const data = await sendPurchase("/api/agent/chat", {session_id: sessionId, message});
     sessionId = data.session_id;
+    document.dispatchEvent(new Event("cart-changed"));
     if (data.approval) reviewPurchase(data.approval, order => {
+      document.dispatchEvent(new Event("cart-changed"));
       addOrderCard(order);
       if (order.upsell && !/no good suggestion/i.test(order.upsell)) addUpsell(order.upsell);
     }, text => addMsg("system", text), true);

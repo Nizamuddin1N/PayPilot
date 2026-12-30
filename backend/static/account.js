@@ -64,7 +64,24 @@
     const cart = logout.cloneNode(false);
     cart.textContent = "View cart";
     cart.onclick = async () => (await import("/test/cart.js")).showCart();
-    bar.append(cart, limits, logout);
+    const memory = logout.cloneNode(false);
+    memory.textContent = "Shopping memory";
+    memory.onclick = async () => {
+      try { await (await import("/test/shopping-memory.js")).showMemory(); }
+      catch (error) { window.alert(error.message); }
+    };
+    bar.append(cart, limits, memory, logout);
+    async function reminder() {
+      try {
+        const res = await fetch("/api/cart/recovery", {cache:"no-store"});
+        if (!res.ok) return;
+        const data = await res.json();
+        cart.textContent = data.count ? "Continue cart (" + data.count + ")" :
+          data.expired.length ? "Review expired cart" : "View cart";
+      } catch { cart.textContent = "View cart"; }
+    }
+    reminder();
+    document.addEventListener("cart-changed", reminder);
     if (document.querySelector("#picks")) {
       import("/test/recommendations.js").then(module => module.mount())
         .catch(() => console.warn("Recommendations unavailable"));

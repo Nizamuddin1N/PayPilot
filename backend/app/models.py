@@ -114,6 +114,27 @@ class CartItem(Base):
     quantity = Column(Integer, nullable=False)
 
 
+class CartPrice(Base):
+    """Separate snapshot so existing cart tables need no schema alteration."""
+    __tablename__ = "cart_prices"
+    user_id = Column(String, ForeignKey("users.id"), primary_key=True)
+    product_id = Column(String, primary_key=True)
+    price_inr = Column(Integer, nullable=False)
+
+
+class RecoveredCart(Base):
+    __tablename__ = "recovered_carts"
+    order_id = Column(String, ForeignKey("orders.id"), primary_key=True)
+    action = Column(String, nullable=False)
+
+
+class ShoppingMemory(Base):
+    __tablename__ = "shopping_memory"
+    user_id = Column(String, ForeignKey("users.id"), primary_key=True)
+    revision = Column(String, nullable=False)
+    preferences = Column(Text, nullable=False)
+
+
 class CartChange(Base):
     __tablename__ = "cart_changes"
     user_id = Column(String, ForeignKey("carts.user_id"), primary_key=True)

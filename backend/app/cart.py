@@ -8,7 +8,7 @@ from sqlalchemy import text
 
 from app.inventory import available
 from app.activity import record
-from app.models import Cart, CartChange, CartItem, Product, User
+from app.models import Cart, CartChange, CartItem, CartPrice, Product, User
 
 
 def lock_buyer(db, user):
@@ -31,7 +31,9 @@ def view(db, user):
     products = [p for _, _, p in rows]
     quantities = {p.id: line.quantity for _, line, p in rows}
     stock = available(db, products)
+    prices = dict(db.query(CartPrice.product_id, CartPrice.price_inr).filter_by(user_id=user).all())
     items = [dict(product_id=p.id, name=p.name, quantity=qty, price_inr=p.price_inr,
+                  saved_price_inr=prices.get(p.id),
                   subtotal_inr=p.price_inr * qty, available=stock[p.id])
              for p in products for qty in [quantities[p.id]]]
     return dict(items=items, total_inr=sum(i["subtotal_inr"] for i in items),
@@ -39,6 +41,7 @@ def view(db, user):
 
 
 def empty(db, cart):
+    db.query(CartPrice).filter_by(user_id=cart.user_id).delete()
     db.query(CartItem).filter_by(user_id=cart.user_id).delete()
     cart.revision = uuid.uuid4().hex
 
@@ -70,6 +73,7 @@ def change(db, user, action, pid=None, quantity=1, key=None):
             raise HTTPException(404, "Item is not in your cart")
         if action == "remove_from_cart":
             db.delete(line)
+            db.query(CartPrice).filter_by(user_id=user, product_id=pid).delete()
         else:
             if type(quantity) is not int or not 1 <= quantity <= 99:
                 raise HTTPException(422, "Quantity must be a whole number from 1 to 99")
@@ -80,6 +84,8 @@ def change(db, user, action, pid=None, quantity=1, key=None):
             if not line:
                 line = CartItem(user_id=user, product_id=pid)
                 db.add(line)
+            if not db.get(CartPrice, (user, pid)):
+                db.add(CartPrice(user_id=user, product_id=pid, price_inr=product.price_inr))
             line.quantity = quantity
         cart.revision = uuid.uuid4().hex
     if key:

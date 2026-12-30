@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from tenacity import retry, stop_after_attempt, wait_exponential
 
 from app.agent_tools import check_guardrails_impl, create_order_impl, search_catalog_impl
-from app import cart
+from app import cart, shopping_memory
 from app.purchases import start_purchase
 from app.audit import log_audit
 from app.config import GEMINI_API_KEY, GEMINI_MODEL
@@ -81,11 +81,11 @@ class LLMUnavailableError(Exception):
 
 
 @retry(stop=stop_after_attempt(4), wait=wait_exponential(multiplier=1, min=2, max=20), reraise=True)
-def call_gemini(contents):
+def call_gemini(contents, *, preferences=None):
     return client.models.generate_content(
         model=GEMINI_MODEL,
         contents=contents,
-        config=types.GenerateContentConfig(tools=[tools]),
+        config=types.GenerateContentConfig(tools=[tools], system_instruction=preferences),
     )
 
 
@@ -134,6 +134,12 @@ def run_agent_turn(db: Session, session_id: str, user_message: str, request_key:
 
 
 def _turn(db, session_id, user_message, request_key, contents):
+    preferences = shopping_memory.instruction(db, session_id)
+    def generate():
+        if preferences:
+            return call_gemini(contents, preferences=preferences)
+        return call_gemini(contents)
+
     contents.append(types.Content(role="user", parts=[types.Part(text=user_message)]))
     last_order = None
     purchase = None
@@ -142,7 +148,7 @@ def _turn(db, session_id, user_message, request_key, contents):
     cart_error = False
 
     try:
-        response = call_gemini(contents)
+        response = generate()
     except Exception as e:
         log_audit(db, session_id, "llm_unavailable", {"stage": "initial_call", "error": f"{type(e).__name__}: {e}"})
         return {"reply": "The assistant is briefly unavailable, please retry in a moment.", "order": None, "upsell": None}
@@ -206,7 +212,7 @@ def _turn(db, session_id, user_message, request_key, contents):
             contents.append(types.Content(role="model", parts=[types.Part(text=reply)]))
             return {"reply": reply, "order": None}
         try:
-            response = call_gemini(contents)
+            response = generate()
         except Exception as e:
             log_audit(db, session_id, "llm_unavailable", {"stage": "after_tool_call", "error": f"{type(e).__name__}: {e}"})
             return {"reply": "The assistant is briefly unavailable, please retry in a moment.", "order": last_order, "upsell": None}

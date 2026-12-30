@@ -28,6 +28,39 @@ Check provider billing and quotas before enabling public chat. For signed test
 webhooks, also set RAZORPAY_WEBHOOK_SECRET and register the HTTPS path
 `/api/webhooks/razorpay` on the public domain. Redeploy after changing settings.
 
+## Phase 10 • Shopping memory and cart recovery
+
+Open **Shopping memory** in the store or buyer chat. In the chat UI, try
+“Remember I prefer wireless under ₹2,000”. A small browser parser proposes
+fields for review. Check **Use saved preferences in chat** and save to enable.
+The command itself stays in the browser. Other messages follow the normal
+Gemini chat flow. Review, edit, disable or delete preferences at any time.
+
+- Buyer-only `GET`, `PUT` and `DELETE /api/me/shopping-memory` manage a
+  revision-checked profile. It stores a preferred category, optional INR budget,
+  preferred and avoided catalog tags and consent settings. The optional two
+  inferred categories come from current Phase 8 signals only while both
+  permissions are enabled. Saving or deleting resets the temporary Redis chat
+  context under the conversation lock. **Clear chat** keeps the saved profile.
+  Gemini receives hints on enabled turns and is instructed to prioritize the
+  current request. Checkout authorization remains entirely server-side.
+- **Continue cart** uses the existing persistent basket. New cart lines snapshot
+  the original unit price. Older lines have no comparison until their next edit.
+  Quantity shortages, price changes and alternatives are visible in the cart.
+  Adding an alternative never silently removes an item.
+- **Review expired cart** lists up to three recent expired basket holds from
+  the past 30 days. Active payments still use the existing resume flow.
+  `GET /api/cart/recovery` returns the count and previews. Submit the preview
+  version and either `restore` or `dismiss` to `POST /api/cart/recovery/{order_id}`.
+  Restore requires an empty cart, a matching unpaid Razorpay order still in
+  created state, unchanged preview prices and enough available stock for every
+  line. The backend locks and rechecks the local records and consumes the
+  recovery option once. It neither reserves nor pays. Check any pending payment
+  before starting a new checkout since the original provider order can settle late.
+- Startup creates three additional tables without modifying existing columns.
+  Run `python -m unittest test_phase1 -k phase10` with the backend test environment
+  and a disposable Redis instance. Gateway and Gemini calls are mocked.
+
 ## Phase 9 • Store recommendations
 
 Sign in to the buyer store. **Discover** shows affordable in-stock options from
