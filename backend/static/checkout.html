@@ -81,6 +81,29 @@
   #search input[type=search] { flex:1 1 300px; }
   #search input[type=number] { width:110px; }
   #search-info { font-size:14px; color:#52525b; margin:14px 0; }
+  #picks { background:#13171f; color:#fff; margin:22px 0; padding:20px; border-radius:18px; }
+  #picks header, #picks .controls, #picks article div { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
+  #picks h2 { font-size:21px; letter-spacing:-.6px; margin:0 auto 0 0; }
+  #picks p { margin:8px 0 16px; font-size:13px; line-height:1.45; color:#c2c8d3; }
+  #picks .suggestions { display:grid; gap:12px; grid-template-columns:repeat(3,minmax(0,1fr)); }
+  #picks article { display:flex; flex-direction:column; padding:16px; border-radius:12px;
+    border:1px solid #ffffff20; background:#202631; overflow-wrap:anywhere; }
+  #picks small { font-size:12px; color:#ffab80; }
+  #picks article div { border-top:1px solid #ffffff24; margin-top:auto; padding-top:8px; }
+  #picks button, #picks summary { font:500 13px/1.4 system-ui; background:none; cursor:pointer;
+    color:#dce6fb; margin:0; padding:5px 0; text-align:left; }
+  #picks .pick-title { color:white; font-size:16px; font-weight:650; }
+  #picks button:hover { color:#ffab80; text-decoration:underline; }
+  #picks details { margin-top:12px; }
+  #picks details button { margin-right:14px; }
+  #grid .card:focus-within { outline:2px solid #2957c0; outline-offset:2px; }
+  @media(max-width:760px) {
+    #picks { padding:16px; }
+    #picks .suggestions { grid-template-columns:1fr; }
+    #picks article { padding:12px; }
+    #picks article p { margin:4px 0 8px; }
+    #picks article div { padding-top:4px; }
+  }
 </style>
 </head>
 <body>
@@ -94,6 +117,7 @@
       <button>Search</button>
       <button type="reset" style="background:#e4e4e7;color:#27272a">Reset</button>
     </form>
+    <section id="picks" aria-label="Product suggestions" hidden></section>
     <div id="search-info" role="status"></div>
     <div id="status"></div>
     <div id="grid" class="grid"></div>
@@ -123,6 +147,8 @@ searchForm.onsubmit = event => {
 searchForm.onreset = () => { applied = ""; loadCatalog(); };
 
 async function loadCatalog(searched = false) {
+  document.getElementById("picks").dataset.filtered = String(!!applied);
+  document.dispatchEvent(new CustomEvent("catalog-filter", {detail:!!applied}));
   const current = ++generation;
   const info = document.getElementById("search-info");
   const grid = document.getElementById("grid");
@@ -170,6 +196,14 @@ async function loadCatalog(searched = false) {
     summary.style.cssText = "cursor:pointer;color:#244bb5;font-size:14px;padding:5px 0";
     summary.textContent = "Product details";
     details.append(summary, p.description || p.name);
+    if (!applied) {
+      const related = document.createElement("button");
+      related.type = "button";
+      related.textContent = "See similar items";
+      related.style.cssText = "display:block;background:#eff6ff;color:#1d4ed8";
+      related.onclick = () => document.dispatchEvent(new CustomEvent("show-similar", {detail:p}));
+      details.append(related);
+    }
     card.querySelector("button").before(details);
     grid.appendChild(card);
   }

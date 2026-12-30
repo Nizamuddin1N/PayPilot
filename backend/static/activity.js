@@ -4,7 +4,7 @@ const labels = {
   impression:"Seen in catalog", open:"Opened details", engagement:"Read details",
   search:"Search · top match", ai_search:"AI search · top match", add_to_cart:"Added to cart",
   update_quantity:"Changed quantity", remove_from_cart:"Removed from cart",
-  clear:"Cleared cart", purchase:"Payment captured"
+  clear:"Cleared cart", purchase:"Payment captured", dismiss:"Hidden from recommendations"
 };
 
 async function request(path = "", method = "GET", body) {
@@ -42,7 +42,8 @@ export function mount(bar, logout) {
     </style>
     <header><h2 id="activity-title">My activity</h2><button data-close>Close</button></header>
     <p>Optional history saves products you see, details you open, reading time, top search matches,
-    cart changes and paid items for 30 days. It summarizes your interests. Pausing stops new entries.
+    cart changes, paid items and hidden picks for 30 days. It personalizes store recommendations.
+    Pausing stops new entries and turns off personalization.
     Clearing removes this history and profile. Orders and audit records stay intact.</p>
     <section><button data-toggle disabled>Enable history</button><button data-clear disabled>Clear history</button>
     <button data-refresh>Refresh</button></section>
@@ -76,7 +77,11 @@ export function mount(bar, logout) {
     if (!queue.length || !state?.enabled) return;
     const revision = state.revision, events = queue.splice(0, 40);
     const payload = events.map(({retried, ...event}) => event);
-    pending = request("/events", "POST", {revision, events:payload}).catch(error => {
+    pending = request("/events", "POST", {revision, events:payload}).then(() => {
+      if (events.some(event => event.kind !== "impression")) {
+        document.dispatchEvent(new Event("picks-changed"));
+      }
+    }).catch(error => {
       if (revision !== state?.revision) return;
       if (["401","409"].includes(error.message)) {
         state = null;
@@ -166,6 +171,7 @@ export function mount(bar, logout) {
       await flush();
       const result = await request(panel.open ? "" : "/settings");
       if (result.revision !== state?.revision) {
+        document.dispatchEvent(new Event("picks-changed"));
         queue = [];
         active.clear();
       }

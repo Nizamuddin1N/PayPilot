@@ -91,11 +91,9 @@ def budget_error(limits, spent, amount):
     return None
 
 
-def check_basket(db, session_id, products, amount_inr, *, ai, commit=False):
-    name = "ai" if ai else "manual"
-    settings, effective, _ = policies(db, session_id)
+def basket_decision(settings, effective, spent, name, products, amount_inr):
+    """Evaluate a snapshot without writing checkout audit events."""
     rules = effective[name]
-    spent = usage(db, session_id)
     cap = rules["max_txn_inr"]
     threshold = rules["confirm_above_inr"]
     blocked = next((p.category for p in products if p.category in rules["blocked_categories"]), None)
@@ -114,6 +112,13 @@ def check_basket(db, session_id, products, amount_inr, *, ai, commit=False):
     else:
         result = {"allowed": True, "reason": "within all bounds"}
 
+    return result
+
+
+def check_basket(db, session_id, products, amount_inr, *, ai, commit=False):
+    name = "ai" if ai else "manual"
+    settings, effective, _ = policies(db, session_id)
+    result = basket_decision(settings, effective, usage(db, session_id), name, products, amount_inr)
     log_audit(db, session_id, "guardrail_check", {**result, "channel": name, "amount_inr": amount_inr,
               "product_id": products[0].id, "product_ids": [p.id for p in products]}, commit=commit)
     return result

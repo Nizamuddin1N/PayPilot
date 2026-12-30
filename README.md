@@ -28,6 +28,37 @@ Check provider billing and quotas before enabling public chat. For signed test
 webhooks, also set RAZORPAY_WEBHOOK_SECRET and register the HTTPS path
 `/api/webhooks/razorpay` on the public domain. Redeploy after changing settings.
 
+## Phase 9 • Store recommendations
+
+Sign in to the buyer store. **Discover** shows affordable in-stock options from
+different categories. Enable **My activity** and open product details. After the
+next activity batch, **For you** and **Recently viewed** use the last 30 days of
+your own activity. **Similar** compares a specific item, even with history off.
+An active catalog search hides the shelf so exact results stay intact.
+
+- `GET /api/me/recommendations` returns up to three picks and three recent
+  distinct detail opens. Add `?similar_to=ele-004` for explicit alternatives.
+  **Not interested** and **Restore** use `PUT /api/me/recommendations/feedback`
+  with the current history revision, product ID and a boolean `hidden`.
+  Pausing ignores history and hides feedback controls. Clearing history resets
+  personalization including hidden picks. Feedback does not remove catalog items.
+- Ranking reads the journal directly. Impressions have zero weight. Search results
+  are weak evidence, opens and time spent count more, and cart adds and purchases
+  carry the most weight. Removal lowers interest. The newest three events per
+  type and product contribute with diminishing weights and a seven-day half-life.
+  Up to eight positive product interests influence the ranking.
+- Product similarity uses local MiniLM cosine similarity (40%), shared tags
+  (28%) and category (32%). Identical items score 1. The most influential product
+  provides an explanation. Category and tag scoring still work without the model.
+  Only product text goes into the encoder. Weights are heuristics, not measured
+  conversion improvements. This scans the small demo catalog on each request.
+- Manual checkout rules apply to each product separately, including existing
+  reservations, open orders and required approvals. Picks exclude cart items and
+  products purchased during retained history. Recently viewed can revisit them.
+  Suggestions never reserve stock or approve checkout. The store rechecks at purchase.
+- Run `python -m unittest test_phase1 -k test_recommendations` in the backend
+  environment. No new database tables, credentials or services are needed beyond Phase 8.
+
 ## Phase 8 • Buyer activity
 
 Sign in to the store and open **My activity → Enable history**. Close the dialog,

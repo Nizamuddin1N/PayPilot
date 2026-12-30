@@ -194,6 +194,7 @@ export async function showLimits() {
       data = await request(changes,scope);
       if (scope === "ai") window.dispatchEvent(new Event("ai-control-change"));
       render();
+      document.dispatchEvent(new Event("picks-changed"));
       notify(titles[scope] + " limits saved.");
     } catch (error) {
       notify(error.message,true);

@@ -209,6 +209,145 @@ class Phase1(unittest.TestCase):
         process_one()
         self.assertEqual(self.c.get(self.activity).json()["summary"]["counts"], {"ai_search":1})
 
+    recs = "/api/me/recommendations"
+
+    def history(self, revision, pid, kind="open"):
+        event = dict(id=str(uuid.uuid4()), kind=kind, product_id=pid)
+        body = dict(revision=revision, events=[event])
+        self.assertEqual(self.c.post(self.activity+"/events", json=body).status_code, 200)
+
+    def test_recommendations_new_and_paused(self):
+        with TestClient(app) as guest:
+            self.assertEqual(guest.get(self.recs).status_code, 401)
+        base = self.c.get(self.recs).json()
+        self.assertEqual(base["mode"], "discover")
+        self.assertEqual(len({p["category"] for p in base["items"]}), 3)
+        rev = self.enable_history()
+        self.history(rev, "ele-004", "impression")
+        self.assertEqual(self.c.get(self.recs).json()["mode"], "discover")
+        self.history(rev, "ele-004")
+        data = self.c.get(self.recs).json()
+        self.assertEqual(data["mode"], "personalized")
+        self.assertEqual(data["items"][0]["id"], "ele-004")
+        self.assertEqual(data["recent"][0]["id"], "ele-004")
+        self.assertEqual(self.c.put(self.activity, json=dict(enabled=False, revision=rev)).status_code, 200)
+        self.assertEqual(self.c.get(self.recs).json(), base)
+
+    def test_recommendations_privacy_feedback_reset(self):
+        rev = self.enable_history()
+        self.history(rev, "ele-004")
+        url = self.recs + "/feedback"
+        body = dict(revision=rev, product_id="ele-004", hidden=True)
+        with TestClient(app) as other:
+            other.post("/api/auth/register", json={**BUYER, "email":"other@example.com"})
+            self.assertFalse(other.get(self.recs).json()["recent"])
+            self.assertEqual(other.put(url, json=body).status_code, 409)
+        self.assertEqual(self.c.put(url, json=dict(body, user_id="someone")).status_code, 422)
+        self.assertEqual(self.c.put(url, json=dict(body, product_id="unknown")).status_code, 404)
+        for _ in range(2):
+            self.assertEqual(self.c.put(url, json=body).status_code, 200)
+        data = self.c.get(self.recs).json()
+        self.assertEqual(len(data["hidden"]), 1)
+        self.assertNotIn("ele-004", [p["id"] for p in data["items"] + data["recent"]])
+        self.assertEqual(self.c.put(url, json=dict(body, hidden=False)).status_code, 200)
+        self.assertTrue(self.c.get(self.recs).json()["recent"])
+        self.c.put(url, json=body)
+        self.c.delete(self.activity + "?revision=" + rev)
+        self.assertEqual(self.c.put(url, json=body).status_code, 409)
+        reset = self.c.get(self.recs).json()
+        self.assertEqual(reset["mode"], "discover")
+        self.assertFalse(reset["hidden"] or reset["recent"])
+
+    def test_recommendations_budget_stock_and_approval(self):
+        from app.models import SpendingLimits, ChannelLimits
+        rev = self.enable_history()
+        for pid in ("ele-006", "bok-001", "ele-004"):
+            self.history(rev, pid)
+        self.checkout()
+        with SessionLocal.begin() as db:
+            uid = db.query(User).one().id
+            db.add(SpendingLimits(user_id=uid, max_daily_spend_inr=1998, confirm_above_inr=700))
+            db.add(ChannelLimits(user_id=uid, channel="manual", blocked_categories='["Apparel"]'))
+            db.get(Product, "ele-004").stock = 1
+        before = self.events("guardrail_check")
+        data = self.c.get(self.recs).json()
+        self.assertFalse(data["recent"])
+        self.assertEqual([p["id"] for p in data["items"]], ["hom-001"])
+        with SessionLocal.begin() as db:
+            db.get(Product, "ele-004").stock = 2
+        data = self.c.get(self.recs).json()
+        self.assertTrue(data["items"][0]["confirmation"])
+        with SessionLocal.begin() as db:
+            db.query(SpendingLimits).update({SpendingLimits.max_daily_orders:1})
+        self.assertFalse(self.c.get(self.recs).json()["items"])
+        self.assertEqual(before, self.events("guardrail_check"))
+
+    def test_recommendations_similarity_and_fallback(self):
+        self.assertEqual(self.c.get(self.recs+"?similar_to=missing").status_code, 404)
+        url = self.recs+"?similar_to=ele-004"
+        with patch("app.recommendations.encode", side_effect=RuntimeError("offline")):
+            data = self.c.get(url).json()
+            self.assertEqual(data["items"][0]["id"], "ele-002")
+            self.assertNotIn("ele-004", [p["id"] for p in data["items"]])
+        self.assertEqual(self.c.get(url).json()["mode"], "similar")
+        self.assertEqual(self.c.get("/api/catalog?q=ele-004").json()[0]["id"], "ele-004")
+        self.add(pid="ele-002")
+        self.assertNotIn("ele-002", [p["id"] for p in self.c.get(url).json()["items"]])
+
+    def test_recommendations_recency_purchase_and_expiry(self):
+        from app.activity import Event, now
+        rev = self.enable_history()
+        self.history(rev, "app-001")
+        with SessionLocal.begin() as db:
+            db.query(Event).update({Event.created_at:now()-timedelta(days=25)})
+        self.history(rev, "ele-004")
+        data = self.c.get(self.recs).json()
+        self.assertEqual(data["items"][0]["id"], "ele-004")
+        self.checkout()
+        self.assertEqual(self.verify().json()["status"], "paid")
+        data = self.c.get(self.recs).json()
+        self.assertNotIn("ele-004", [p["id"] for p in data["items"]])
+        self.assertIn("Power Bank", data["items"][0]["reason"])
+        with SessionLocal.begin() as db:
+            db.query(Event).update({Event.created_at:now()-timedelta(days=31)})
+        self.assertEqual(self.c.get(self.recs).json()["mode"], "discover")
+
+    def test_recommendations_engagement_caps_and_negative_feedback(self):
+        from app.recommendations import signals
+        from app.inventory import now
+        rev = self.enable_history()
+        events = [dict(kind="open", product_id="ele-004", id=str(uuid.uuid4())) for _ in range(20)]
+        events.extend([dict(kind="engagement", product_id="app-001", seconds=300, id=str(uuid.uuid4())),
+                       dict(kind="search", product_id="ele-001", id=str(uuid.uuid4()))])
+        result = self.c.post(self.activity+"/events", json=dict(revision=rev, events=events))
+        self.assertEqual(result.json()["accepted"], 22)
+        self.add(pid="ele-002")
+        with SessionLocal() as db:
+            user = db.query(User).one().id
+            weights, recent, _, _ = signals(db, user, now())
+        self.assertEqual(recent, ["ele-004"])
+        self.assertLess(weights["ele-004"], 4)
+        self.assertGreater(weights["ele-002"], weights["ele-004"])
+        self.assertGreater(weights["app-001"], weights["ele-001"])
+        self.c.delete("/api/cart/items/ele-002")
+        with SessionLocal() as db:
+            self.assertLess(signals(db, user, now())[0]["ele-002"], weights["ele-004"])
+
+    def test_recommendations_disabled_channel_and_empty_inventory(self):
+        from app.models import ChannelLimits
+        rev = self.enable_history()
+        self.history(rev, "ele-004")
+        with SessionLocal.begin() as db:
+            uid = db.query(User).one().id
+            db.add(ChannelLimits(user_id=uid, channel="manual", enabled=False))
+        for suffix in ("", "?similar_to=ele-004"):
+            data = self.c.get(self.recs+suffix).json()
+            self.assertFalse(data["items"] or data["recent"])
+        with SessionLocal.begin() as db:
+            db.query(ChannelLimits).update({ChannelLimits.enabled:True})
+            db.query(Product).update({Product.stock:0})
+        self.assertFalse(self.c.get(self.recs).json()["items"])
+
     def test_catalog_rules_and_missing_stock(self):
         for product, status in [("bok-001", 403), ("ele-006", 409), ("missing", 404)]:
             self.assertEqual(self.buy(product).status_code, status)

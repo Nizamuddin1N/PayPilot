@@ -65,6 +65,10 @@
     cart.textContent = "View cart";
     cart.onclick = async () => (await import("/test/cart.js")).showCart();
     bar.append(cart, limits, logout);
+    if (document.querySelector("#picks")) {
+      import("/test/recommendations.js").then(module => module.mount())
+        .catch(() => console.warn("Recommendations unavailable"));
+    }
     import("/test/activity.js").then(module => module.mount(bar, logout))
       .catch(() => console.warn("Activity controls unavailable"));
     const nav = document.createElement("nav");

@@ -103,6 +103,7 @@ export async function showCart(productId) {
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail);
       draw(data);
+      if (method !== "GET") document.dispatchEvent(new Event("picks-changed"));
     } catch (error) {
       alert.textContent = error.message;
       if (method !== "GET") {
