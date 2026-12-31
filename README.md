@@ -20,7 +20,12 @@ Open [PayPilot](https://paypilot-6nfi.onrender.com/) for the demo home page,
 the dashboard. Register a new buyer in the shop. The first deployment creates
 a merchant with MERCHANT_EMAIL and the generated MERCHANT_PASSWORD from the
 web service's Environment settings. Keep the initial password private.
-Changing this variable alone does not reset an existing account.
+Changing this variable alone does not reset an existing account. Startup logs
+report whether the configured credentials match without printing their values.
+For an authorized reset, set `MERCHANT_RESET_COMMIT` to the exact 40-character
+Git SHA being deployed and deploy that revision. Only a mismatch on the existing
+configured merchant changes the password and revokes that merchant's sessions.
+After verification remove the flag or set it to `off` to prevent reuse.
 
 Checkout and Gemini chat stay disabled until you set the corresponding
 RAZORPAY_KEY_ID (test only), RAZORPAY_KEY_SECRET and GEMINI_API_KEY in Render.

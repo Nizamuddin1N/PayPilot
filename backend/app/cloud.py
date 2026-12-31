@@ -17,9 +17,8 @@ if not chat_enabled:
 
 
 def initialize():
-    from app.auth import Credentials, create_user
+    from app.create_staff import check_merchant
     from app.database import SessionLocal
-    from app.models import User
     from app.search import connection
     from app.seed import seed
 
@@ -27,13 +26,12 @@ def initialize():
     with connection() as conn:
         conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
         conn.execute("CREATE TABLE IF NOT EXISTS product_vectors (digest text PRIMARY KEY, embedding vector(384) NOT NULL)")
+    target = os.getenv("MERCHANT_RESET_COMMIT", "")
+    reset = len(target) == 40 and target == os.getenv("RENDER_GIT_COMMIT")
     with SessionLocal.begin() as db:
-        email = os.environ["MERCHANT_EMAIL"].casefold()
-        user = db.query(User).filter_by(email=email).first()
-        if user is None:
-            create_user(db, Credentials(email=email, password=os.environ["MERCHANT_PASSWORD"]), "merchant")
-        elif user.role != "merchant":
-            raise RuntimeError("Merchant email already in use")
+        status = check_merchant(db, os.environ["MERCHANT_EMAIL"], os.environ["MERCHANT_PASSWORD"],
+                                reset=reset)
+    print("Merchant configuration:", status)
 
 
 if __name__ == "__main__":

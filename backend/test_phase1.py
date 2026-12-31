@@ -1086,6 +1086,31 @@ class Phase1(unittest.TestCase):
         self.c.post("/api/auth/logout")
         self.assertEqual(self.c.get("/api/auth/me", headers={"cookie": "buyer=" + token}).status_code, 401)
 
+    def test_staff_cloud_password_recovery(self):
+        from app.create_staff import check_merchant
+        new = dict(STAFF, password=uuid.uuid4().hex)
+        def provision(data, reset=False):
+            with SessionLocal.begin() as db:
+                return check_merchant(db, **data, reset=reset)
+        self.assertEqual(provision(STAFF), "created")
+        path = "/api/auth/staff/"
+        self.assertEqual(self.c.post(path+"login", json=STAFF).status_code, 200)
+        self.assertIn("unchanged", provision(new))
+        self.assertIn("invalid configuration", provision(dict(new, password="short"), True))
+        self.assertEqual(provision(STAFF, True), "credentials match")
+        self.assertEqual(self.c.get(path+"me").status_code, 200)
+        with self.assertRaises(RuntimeError):
+            provision(BUYER, True)
+        with self.assertRaises(RuntimeError):
+            provision(dict(new, email="absent@example.com"), True)
+        self.assertIn("reset verified", provision(new, True))
+        self.assertEqual(self.c.get(path+"me").status_code, 401)
+        self.assertEqual(self.c.get("/api/auth/me").status_code, 200)
+        self.assertEqual(self.c.post(path+"login", json=STAFF).status_code, 401)
+        self.assertEqual(self.c.post(path+"login", json=new).status_code, 200)
+        self.assertEqual(provision(new, True), "credentials match")
+        self.assertEqual(self.c.get(path+"me").status_code, 200)
+
     def test_staff_provisioning(self):
         from app import create_staff
         with patch("sys.argv", ["create_staff", "merchant", STAFF["email"]]):
