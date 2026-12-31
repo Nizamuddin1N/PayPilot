@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from tenacity import retry, stop_after_attempt, wait_exponential
 
 from app.agent_tools import search_catalog_impl
+from app.agent_monitor import Watch
 from app.audit import log_audit
 from app.config import GEMINI_API_KEY, GEMINI_MODEL
 from app.models import Product
@@ -72,20 +73,27 @@ def _suggest_upsell(db: Session, session_id: str, purchased_product_id: str) -> 
         log_audit(db, session_id, "llm_unavailable", {"stage": "upsell", "error": f"{type(e).__name__}: {e}"})
         return None
 
-    candidate = response.candidates[0]
     candidates_considered: list[str] = []
 
-    rounds = 0
-    while any(part.function_call for part in candidate.content.parts):
-        rounds += 1
-        if rounds > 3:
+    watch = Watch()
+    while True:
+        candidate = response.candidates[0] if response.candidates else None
+        if not candidate or not candidate.content or not candidate.content.parts:
             return None
+        calls = [part.function_call for part in candidate.content.parts if part.function_call]
+        if not calls:
+            break
+        issue = watch.inspect(calls, {"search_catalog": search_catalog_decl.parameters})
+        if issue or watch.rounds > 3 or watch.calls + len(calls) > 6:
+            log_audit(db, session_id, "upsell_stopped", {"code": issue or "budget"})
+            return None
+        watch.calls += len(calls)
         contents.append(candidate.content)
         function_response_parts = []
         for part in candidate.content.parts:
             if not part.function_call:
                 continue
-            fn_args = dict(part.function_call.args)
+            fn_args = dict(part.function_call.args or {})
             result = search_catalog_impl(
                 db, session_id,
                 category=fn_args.get("category"),
@@ -105,7 +113,6 @@ def _suggest_upsell(db: Session, session_id: str, purchased_product_id: str) -> 
         except Exception as e:
             log_audit(db, session_id, "llm_unavailable", {"stage": "upsell_after_tool", "error": f"{type(e).__name__}: {e}"})
             return None
-        candidate = response.candidates[0]
 
     pitch = "".join(part.text for part in candidate.content.parts if part.text).strip()
     if pitch:

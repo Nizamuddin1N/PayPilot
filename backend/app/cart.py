@@ -6,6 +6,7 @@ import uuid
 from fastapi import HTTPException
 from sqlalchemy import text
 
+from app import ai_control
 from app.inventory import available
 from app.activity import record
 from app.models import Cart, CartChange, CartItem, CartPrice, Product, User
@@ -46,8 +47,10 @@ def empty(db, cart):
     cart.revision = uuid.uuid4().hex
 
 
-def change(db, user, action, pid=None, quantity=1, key=None):
+def change(db, user, action, pid=None, quantity=1, key=None, *, ai=False):
     lock_buyer(db, user)
+    if ai:
+        ai_control.enforce(db, user)
     operation = json.dumps([action, pid, quantity])
     if key:
         prior = db.get(CartChange, (user, key))

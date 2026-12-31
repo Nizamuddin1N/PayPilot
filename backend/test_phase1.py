@@ -671,6 +671,136 @@ class Phase1(unittest.TestCase):
                 security.signal(db, uid, "ai", "verification_failed", "AI permission verification failed")
             self.assertTrue(listener.wait())
 
+    def batch(self, *calls):
+        first = calls[0]
+        for call in calls[1:]:
+            first.candidates[0].content.parts.extend(call.candidates[0].content.parts)
+        self.ai.return_value = first
+        return self.c.post("/api/agent/chat", json={"message": "private test prompt"}).json()
+
+    def test_phase12_atomic_batch_stop_and_recovery(self):
+        pending = self.chat("ele-001")["approval"]["approval_id"]
+        result = self.batch(tool("add_to_cart", product_id="ele-004", quantity=1),
+                            tool("create_order", product_id="app-001"), tool("checkout_cart", version="x"*64))
+        self.assertIn("paused", result["reply"])
+        self.assertFalse(self.cart()["items"])
+        self.assertEqual(self.decide(pending).status_code, 403)
+        self.assertIsNone(self.chat("ele-004")["order"])
+        self.create.assert_not_called()
+        self.assertFalse(self.security()["enabled"])
+        self.assertEqual(self.events("agent_suspended"), 1)
+        self.assertEqual(self.c.patch(self.switch, json={"enabled": True}).status_code, 403)
+        self.channel("ai", enabled=True, password=BUYER["password"])
+        self.assertEqual(self.decide(pending).status_code, 409)
+        self.assertEqual(self.security()["monitor"]["violations"], 0)
+        self.assertTrue(self.security()["enabled"])
+
+    def test_phase12_policy_retries_and_expiry(self):
+        from app import inventory
+        for key in ("one", "one", "two"):
+            self.chat("bok-001", key)
+        self.assertEqual(self.security()["monitor"]["violations"], 2)
+        self.assertTrue(self.security()["enabled"])
+        now = inventory.now()
+        with patch("app.inventory.now", return_value=now):
+            self.assertIn("paused", self.chat("bok-001", "three")["reply"])
+            self.assertEqual(self.security()["until"], (now+timedelta(hours=1)).isoformat()+"Z")
+        with patch("app.inventory.now", return_value=now+timedelta(hours=1)):
+            self.assertTrue(self.security()["enabled"])
+            self.assertIsNotNone(self.chat("ele-004")["order"])
+
+    def test_phase12_loops_window_and_alert_scope(self):
+        from app import inventory
+        from app.sessions import cache
+        data = self.batch(tool("search_catalog", query="bag"))
+        self.assertFalse(cache.exists("trustrail:chat:v1:" + data["session_id"]))
+        event = self.security()["monitor"]["events"][0]
+        self.assertEqual((event["rounds"], event["calls"]), (3, 2))
+        self.assertNotIn("private test prompt", json.dumps(event))
+        with patch("app.inventory.now", return_value=inventory.now()+timedelta(minutes=6)):
+            self.assertEqual(self.security()["monitor"]["violations"], 0)
+        self.batch(tool("approve_order"))
+        self.assertEqual(self.events("approve_order_requested"), 0)
+        self.batch(tool("create_order", product_id="ele-004"), tool("view_cart"))
+        self.create.assert_not_called()
+        self.assertFalse(self.security()["enabled"])
+        self.assertEqual(self.c.get("/api/me/security").json()[0]["kind"], "agent_suspended")
+        with TestClient(app) as other:
+            other.post("/api/auth/register", json={**BUYER, "email":"other@example.com"})
+            data = other.get(self.switch+"/security").json()
+            self.assertTrue(data["enabled"])
+            self.assertFalse(data["monitor"]["events"])
+        self.merchant()
+        self.assertEqual(self.c.get("/api/analytics/security").json()[0]["kind"], "agent_suspended")
+
+    def test_phase12_cart_edits_and_manual_access(self):
+        self.batch(tool("add_to_cart", product_id="app-001", quantity=1))
+        self.assertEqual(self.cart()["items"][0]["quantity"], 1)
+        self.stop_ai()
+        self.batch(tool("remove_from_cart", product_id="app-001"))
+        self.assertTrue(self.cart()["items"])
+        self.batch(tool("create_order"), tool("create_order"))
+        self.assertIsNone(self.security()["until"])
+        self.assertFalse(self.events("agent_suspended"))
+        self.assertEqual(self.add("ele-004").status_code, 200)
+        self.assertEqual(self.buy().status_code, 200)
+        self.batch(tool("search_catalog", query="charger"))
+        self.assertTrue(self.events("catalog_query"))
+
+    def test_phase12_budgets_and_errors(self):
+        self.batch(*(tool("search_catalog", query=str(i)) for i in range(13)))
+        self.assertFalse(self.events("catalog_query"))
+        self.batch(tool("view_cart"), tool("add_to_cart", product_id=[], quantity=2))
+        self.assertFalse(self.events("view_cart_requested"))
+        self.ai.side_effect = TimeoutError()
+        self.assertIsNone(self.chat("ele-004")["order"])
+        self.ai.side_effect = None
+        self.chat("ele-006")
+        self.buy("bok-001")
+        self.assertEqual(self.security()["monitor"]["violations"], 2)
+        self.ai.side_effect = [tool("search_catalog", query=str(i)) for i in range(8)]
+        self.assertIn("paused", self.chat("ele-004")["reply"])
+        self.assertEqual(self.events("catalog_query"), 8)
+
+    def test_phase12_upsell_isolated(self):
+        from app.upsell import suggest_upsell
+        with SessionLocal() as db, patch("app.upsell._call_gemini", return_value=tool("create_order")):
+            self.assertIsNone(suggest_upsell(db, "fixture", "ele-004"))
+        self.assertEqual(self.events("upsell_stopped"), 1)
+        self.assertFalse(self.events("agent_suspended"))
+        self.create.assert_not_called()
+
+    def test_phase12_concurrent_denials_suspend_once(self):
+        from app.agent_tools import create_order_impl
+        with SessionLocal() as db:
+            uid = db.query(User).one().id
+
+        def denied(key):
+            with SessionLocal() as db:
+                return create_order_impl(db, uid, "bok-001", "chat:" + key)
+
+        with ThreadPoolExecutor(4) as pool:
+            results = list(pool.map(denied, ["first", "first", "second", "third", "fourth"]))
+        self.assertTrue(all("error" in result for result in results))
+        self.assertEqual(self.events("agent_violation"), 3)
+        self.assertEqual(self.events("agent_suspended"), 1)
+        self.assertEqual(self.events("ai_disabled"), 1)
+        self.create.assert_not_called()
+
+    def test_phase12_dry_run_and_batch_boundary(self):
+        for _ in range(3):
+            self.ai.side_effect = [tool("check_guardrails", product_id="bok-001"),
+                                   SimpleNamespace(candidates=[])]
+            self.chat("bok-001")
+        self.assertEqual(self.security()["monitor"]["violations"], 0)
+        self.ai.side_effect = None
+        self.batch(*(tool("add_to_cart", product_id="app-001", quantity=1) for _ in range(2)))
+        self.assertFalse(self.cart()["items"])
+        self.assertEqual(self.events("add_to_cart_requested"), 0)
+        self.assertEqual(self.security()["monitor"]["violations"], 1)
+        self.assertIn("invalid", self.batch(tool("update_quantity", product_id="app-001", quantity=True))["reply"])
+        self.assertTrue(self.security()["enabled"])
+
     def test_catalog_rules_and_missing_stock(self):
         for product, status in [("bok-001", 403), ("ele-006", 409), ("missing", 404)]:
             self.assertEqual(self.buy(product).status_code, status)

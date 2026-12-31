@@ -323,6 +323,7 @@ document.getElementById("form").addEventListener("submit", async (e) => {
     addMsg("system", error.message);
   } finally {
     sendBtn.disabled = false;
+    window.dispatchEvent(new Event("ai-control-change"));
   }
 });
 </script>

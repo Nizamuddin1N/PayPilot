@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app import ai_control, security as checkout_security
+from app import agent_monitor, ai_control, security as checkout_security
 from app.audit import log_audit
 from app.auth import buyer_id, hasher
 from app.database import get_db
@@ -52,7 +52,7 @@ def status(db: Session = Depends(get_db), user: str = Depends(buyer_id)):
 
 @router.get("/ai/security")
 def security(db: Session = Depends(get_db), user: str = Depends(buyer_id)):
-    return ai_control.review(db, user)
+    return {**ai_control.review(db, user), "monitor": agent_monitor.review(db, user)}
 
 
 def channel_row(db, user, channel, before):

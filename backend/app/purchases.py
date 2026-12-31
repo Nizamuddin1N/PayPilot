@@ -4,7 +4,7 @@ import uuid
 from datetime import timedelta, timezone
 
 from fastapi import HTTPException
-from app import ai_control, cart, inventory, security
+from app import agent_monitor, ai_control, cart, inventory, security
 from app.cart import lock_buyer
 from sqlalchemy.orm import Session
 
@@ -88,8 +88,9 @@ def start_purchase(db: Session, session_id: str, product_id: str, request_key: s
 
     decision = check_basket(db, session_id, products, total, ai=ai)
     if decision["allowed"] is False:
+        paused = ai and not approval_id and agent_monitor.report_locked(db, session_id, request_key, "policy")
         db.commit()
-        raise HTTPException(403, decision["reason"])
+        raise HTTPException(403, decision["reason"] + (" AI paused for one hour. Open AI security for details." if paused else ""))
     if not intent:
         intent = PurchaseIntent(id=str(uuid.uuid4()), session_id=session_id, request_key=key,
                                 product_id=product_id, amount_inr=total,

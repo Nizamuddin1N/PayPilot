@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from tenacity import retry, stop_after_attempt, wait_exponential
 
 from app.agent_tools import check_guardrails_impl, create_order_impl, search_catalog_impl
-from app import cart, shopping_memory
+from app import agent_monitor, cart, shopping_memory
 from app.purchases import start_purchase
 from app.audit import log_audit
 from app.config import GEMINI_API_KEY, GEMINI_MODEL
@@ -98,7 +98,7 @@ def execute_tool(db: Session, session_id: str, fn_name: str, fn_args: dict, requ
             if isinstance(qty, float) and qty.is_integer():
                 qty = int(qty)
             return cart.change(db, session_id, fn_name, fn_args.get("product_id"), qty,
-                               f"{request_key}:step:{step}")
+                               f"{request_key}:step:{step}", ai=True)
         if fn_name == "checkout_cart":
             version = fn_args.get("version")
             if not isinstance(version, str) or len(version) != 64:
@@ -134,6 +134,27 @@ def run_agent_turn(db: Session, session_id: str, user_message: str, request_key:
 
 
 def _turn(db, session_id, user_message, request_key, contents):
+    watch = agent_monitor.Watch()
+    # Stopped turns end on a user/tool response. sessions skips incomplete turns.
+    result = _execute_turn(db, session_id, user_message, request_key, contents, watch)
+    log_audit(db, session_id, "agent_turn", dict(rounds=watch.rounds, calls=watch.calls,
+                                                 outcome=watch.outcome))
+    return result
+
+
+def _execute_turn(db, session_id, user_message, request_key, contents, watch):
+    schemas = {tool.name: tool.parameters for tool in tools.function_declarations}
+
+    def stop(code):
+        cart.lock_buyer(db, session_id)
+        paused = agent_monitor.report_locked(db, session_id, request_key, code)
+        db.commit()
+        watch.outcome = "Stopped — " + agent_monitor.REASONS[code]
+        reply = watch.outcome + ". Review your cart and narrow your request."
+        if paused:
+            reply += " AI paused for one hour. Open AI security for details."
+        return {"reply": reply, "order": None}
+
     preferences = shopping_memory.instruction(db, session_id)
     def generate():
         if preferences:
@@ -143,48 +164,48 @@ def _turn(db, session_id, user_message, request_key, contents):
     contents.append(types.Content(role="user", parts=[types.Part(text=user_message)]))
     last_order = None
     purchase = None
-    rounds = 0
-    step = 0
     cart_error = False
 
     try:
         response = generate()
     except Exception as e:
+        watch.outcome = "Unavailable"
         log_audit(db, session_id, "llm_unavailable", {"stage": "initial_call", "error": f"{type(e).__name__}: {e}"})
         return {"reply": "The assistant is briefly unavailable, please retry in a moment.", "order": None, "upsell": None}
 
     while True:
         candidate = response.candidates[0] if response.candidates else None
         if not candidate or not candidate.content or not candidate.content.parts:
+            watch.outcome = "Unavailable"
             log_audit(db, session_id, "llm_unavailable", {"stage": "empty_response"})
             return {"reply": "The assistant could not answer. Please try again.", "order": None}
-        if not any(part.function_call for part in candidate.content.parts):
+        calls = [part.function_call for part in candidate.content.parts if part.function_call]
+        if not calls:
             break
-        rounds += 1
+        violation = watch.inspect(calls, schemas)
+        if violation:
+            return stop(violation)
         contents.append(candidate.content)  # the model's turn, including function_call parts
         function_response_parts = []
 
-        for part in candidate.content.parts:
-            if not part.function_call:
-                continue
-            fn_name = part.function_call.name
-            fn_args = dict(part.function_call.args or {})
+        for call in calls:
+            fn_name = call.name
+            fn_args = dict(call.args or {})
 
             log_audit(db, session_id, f"{fn_name}_requested", fn_args)
-            step += 1
-            if purchase is not None:
-                result = {"error": "Only one purchase per message."}
+            buying = fn_name in agent_monitor.PURCHASE
+            if cart_error and buying:
+                result = {"error": "A cart change failed. Review the cart before checkout."}
             else:
-                buying = fn_name in {"create_order", "checkout_cart"}
-                if cart_error and buying:
-                    result = {"error": "A cart change failed. Review the cart before checkout."}
-                else:
-                    result = execute_tool(db, session_id, fn_name, fn_args, request_key, step)
-                if fn_name in {"add_to_cart", "update_quantity", "remove_from_cart"} and "error" in result:
+                watch.calls += 1
+                result = execute_tool(db, session_id, fn_name, fn_args, request_key, watch.calls)
+            if "error" in result:
+                watch.outcome = "Tool error"
+                if fn_name in agent_monitor.EDITS:
                     cart_error = True
-                if buying:
-                    purchase = result
-                    last_product_id = fn_args.get("product_id")
+            if buying:
+                purchase = result
+                last_product_id = fn_args.get("product_id")
             log_audit(db, session_id, f"{fn_name}_result", result)
 
             function_response_parts.append(
@@ -196,24 +217,26 @@ def _turn(db, session_id, user_message, request_key, contents):
         # Stop after the first purchase attempt. Only a separate browser route can approve.
         if purchase is not None:
             if "approval_id" in purchase:
+                watch.outcome = "Approval required"
                 reply = "Review this purchase and choose Approve or Reject below."
             elif "error" in purchase:
+                watch.outcome = "Checkout blocked or failed"
                 reply = purchase["error"]
             else:
                 last_order = purchase
+                watch.outcome = "Checkout ready"
                 reply = "Your order is ready for payment."
             contents.append(types.Content(role="model", parts=[types.Part(text=reply)]))
             return {"reply": reply, "order": last_order,
                     "approval": purchase if "approval_id" in purchase else None,
                     "upsell": suggest_upsell(db, session_id, last_product_id) if last_order and last_product_id else None}
 
-        if rounds >= 8:
-            reply = "Please narrow down your product choice."
-            contents.append(types.Content(role="model", parts=[types.Part(text=reply)]))
-            return {"reply": reply, "order": None}
+        if watch.rounds >= agent_monitor.MAX_ROUNDS:
+            return stop("budget")
         try:
             response = generate()
         except Exception as e:
+            watch.outcome = "Unavailable"
             log_audit(db, session_id, "llm_unavailable", {"stage": "after_tool_call", "error": f"{type(e).__name__}: {e}"})
             return {"reply": "The assistant is briefly unavailable, please retry in a moment.", "order": last_order, "upsell": None}
 

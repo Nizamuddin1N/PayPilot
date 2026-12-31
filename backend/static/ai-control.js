@@ -48,6 +48,9 @@ export function mount(bar) {
       #ai-safety form {margin-top:12px;display:grid;gap:8px}
       #ai-safety input {width:100%;cursor:text;color:#172033}
       #ai-safety [role=alert] {color:#b42318}
+      #ai-safety [data-monitor] {max-height:23vh;overflow:auto}
+      #ai-safety [data-monitor] p {padding:7px 0;margin:0;border-bottom:1px solid #e2e8f0}
+      #ai-safety [data-monitor] p[data-paused] {color:#9a3412;font-weight:600}
     </style>
     <div class="controls">
       <strong aria-live="polite">Checking AI purchasing…</strong>
@@ -61,12 +64,15 @@ export function mount(bar) {
     <p role="status"></p>
     <dialog aria-label="AI purchasing security">
       <div class="controls"><strong>AI purchasing security</strong><button type="button" data-close>Close</button></div>
-      <p>Stopping AI buying revokes pending AI approvals. Already issued Razorpay orders may still be payable. Check with the merchant about unfamiliar orders.</p>
+      <p>A pause blocks AI cart edits and new AI purchases. It cancels pending AI approvals. Existing Razorpay orders may still be payable.</p>
       <form hidden>
         <label>Current password<input type="password" required autocomplete="current-password" maxlength="128"></label>
         <button type="submit">Re-enable AI purchasing</button>
       </form>
       <p role="alert"></p>
+      <h3>Agent monitor</h3>
+      <p data-rule></p>
+      <div data-monitor tabindex="0" role="region" aria-label="Recent agent activity"></div>
       <h3>Outstanding AI checkouts</h3><div data-orders></div>
       <h3>Recent security activity</h3><div data-events></div>
     </dialog>`;
@@ -94,6 +100,25 @@ export function mount(bar) {
     form.hidden = data.enabled;
     if (data.enabled) pass.value = "";
     if (!data.checkouts) return;
+    const monitor = find("[data-monitor]"), stats = data.monitor;
+    monitor.replaceChildren();
+    if (stats) {
+      find("[data-rule]").textContent = data.enabled ?
+        stats.violations + " of " + stats.threshold + " violations in " + stats.minutes +
+        " minutes. Reaching the limit or attempting multiple checkouts at once pauses AI for an hour." :
+        "You can still search and shop manually. Review recent activity before resuming.";
+      if (!stats.events.length) line(monitor, "No agent activity yet.");
+      for (const event of stats.events) {
+        if (event.event === "agent_suspended") {
+          line(monitor, local(event.at) + " · Automatic pause · " + event.reason +
+            " · Approvals canceled " + event.revoked);
+          monitor.lastElementChild.dataset.paused = "";
+        } else {
+          line(monitor, local(event.at) + " · " + event.outcome +
+            " · Tool rounds " + event.rounds + " · Calls run " + event.calls);
+        }
+      }
+    }
     const orders = find("[data-orders]"), events = find("[data-events]");
     orders.replaceChildren();
     events.replaceChildren();
@@ -139,6 +164,8 @@ export function mount(bar) {
     error.textContent = "";
     find("[data-orders]").replaceChildren();
     find("[data-events]").replaceChildren();
+    find("[data-monitor]").replaceChildren();
+    find("[data-rule]").textContent = "";
     dialog.showModal();
     refresh();
   };

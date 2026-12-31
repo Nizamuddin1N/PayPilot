@@ -365,7 +365,7 @@ displayed time. A timed pause cannot shorten a longer or indefinite stop.
 The stop button in an AI approval dialog always disables indefinitely.
 
 **AI security** lists outstanding AI orders and the last 30 control events.
-Search, cart editing and manual checkout keep their existing rules. A stop
+Search, manual cart editing and manual checkout keep their existing rules. A stop
 revokes pending AI approvals permanently, including cart approvals. The
 same buyer lock serializes local purchase acceptance and revocation. Orders
 accepted before the stop may already be in flight or payable at Razorpay.
@@ -376,6 +376,31 @@ Authenticated buyer endpoints under `/api/me/limits/ai` include
 `GET /status`, `GET /security` and `POST /stop` with `duration` set to
 `indefinite`, `1h` or `24h`. Use the existing channel PATCH endpoint with
 `enabled` and the buyer's current password for early reactivation.
+
+### Agent monitoring and automatic suspension
+
+Open **AI security → Agent monitor** on either buyer page. The security
+response includes the last 20 turn summaries and automatic stops for this
+buyer, plus a rolling violation counter. Summaries show model responses
+containing tools, calls executed and the outcome. They exclude prompts and
+tool arguments. Existing detailed audit events are separate.
+
+The server checks every proposed batch before executing its first tool.
+It stops unknown tools, malformed arguments, duplicate cart edits, a third
+identical lookup, or actions after checkout. A message can run at most 12
+tools across eight tool rounds. Reaching the eighth round without checkout
+ends the turn. Earlier completed rounds can have changed the cart, so review
+it before retrying. Incomplete conversations stay out of chat memory.
+
+Multiple checkout calls in one response trigger an immediate one-hour pause.
+Otherwise three distinct flagged chat requests in five minutes trigger the
+same pause. A denied AI purchase counts. A spending preview, ordinary stock
+shortage, manual purchase or model outage alone does not. Retries with the
+same request key count once within the window. A pause also blocks AI cart
+edits. The security feed records the reason and staff can review it under
+security alerts. Resuming starts a fresh count. A separate optional upsell
+can only search, with up to six calls in three rounds. Invalid suggestions
+are dropped without suspending the buyer.
 
 ### Merchant analytics
 
