@@ -62,7 +62,7 @@ else:
         path = request.scope["path"]
         if path.rstrip("/") == "/api/agent/chat" and not chat_enabled:
             return JSONResponse({"detail": "Chat is disabled until the merchant connects Gemini."}, 503)
-        if path.startswith("/api/") and request.method in {"POST", "DELETE", "PATCH"} and path != "/api/webhooks/razorpay":
+        if path.startswith("/api/") and request.method in {"POST", "DELETE", "PATCH", "PUT"} and path != "/api/webhooks/razorpay":
             group, limit = ("auth", 15) if path.startswith("/api/auth/") else ("writes", 60)
             if path.rstrip("/") == "/api/me/activity/events":
                 group, limit = "activity", 120
